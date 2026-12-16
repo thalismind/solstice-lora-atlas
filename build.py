@@ -43,7 +43,7 @@ GROUPS = {
     "styles": ["console-era", "rarity", "gold", "ice", "alien-vines", "black-and-white", "cyberpunk", "film",
                "flat-shade", "gradients", "outline", "postage-stamp", "spectral", "square-frame", "stained-glass",
                "neon-sign", "van-gogh", "crime-poster", "art-nouveau", "tarot", "watercolour", "white-outline", "desert-landscape", "coral-reef", "night-sky", "autumn-forest"],
-    "characters": ["2b", "ada-wong", "aerith", "batman", "chun-li", "cloud", "eve", "frozen", "harley-quinn", "jinx", "joker",
+    "characters": ["2b", "ada-wong", "aerith", "batman", "chun-li", "cloud", "eve", "frozen", "harley-quinn", "jinx", "joker", "yae-miko",
                    "kerrigan", "lara", "lola", "lucy", "pokemon", "poison-ivy", "pooh", "popeye", "samus",
                    "scooby-doo", "tifa", "yor-forger"],
 }
