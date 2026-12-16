@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Solstice LoRA Atlas</title>
+<meta name="description" content="Inspect what each LoRA for the Solstice 62M sprite model changes: where the weight change sits, how big it is, how many directions it uses and which way they point. Load your own LoRA and compare it in the browser.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Solstice LoRA Atlas">
+<meta property="og:description" content="Where each Solstice 62M LoRA changes the model, how many directions it uses and which LoRAs point the same way. Load your own LoRA and compare it in the browser.">
+<meta name="twitter:card" content="summary">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a working instrument, sibling of the Solstice Embedding Atlas. One band of tabs, each view led by what it
+   shows, then its controls and charts. Charts scroll sideways inside their own box on phones; the page never does. */
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --ink: #1b1f27; --muted: #5d6573; --line: #dde1e8; --grid: #e9ecf1;
+  --accent: #2f5bd3; --neg: #2f6fd6; --mid: #c9ced8; --pos: #d4602a; --seq-lo: #ffffff; --seq-hi: #173a94; --blank: #eef0f4;
+  --g-styles: #257de0; --g-holiday: #f47230; --g-characters: #00b894; --g-sliders: #6a4ce2; --g-tools: #f2a600; --g-yours: #ec4647;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --panel: #1a1e26; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2b313c; --grid: #20252e;
+  --accent: #7ea2ff; --neg: #5b95f0; --mid: #3d4450; --pos: #f08a50; --seq-lo: #1a1e26; --seq-hi: #a9c4ff; --blank: #15181e;
+  --g-styles: #338ced; --g-holiday: #e76624; --g-characters: #00a888; --g-sliders: #9887ef; --g-tools: #d28e05; --g-yours: #eb6263;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #1a1e26; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2b313c; --grid: #20252e;
+  --accent: #7ea2ff; --neg: #5b95f0; --mid: #3d4450; --pos: #f08a50; --seq-lo: #1a1e26; --seq-hi: #a9c4ff; --blank: #15181e;
+  --g-styles: #338ced; --g-holiday: #e76624; --g-characters: #00a888; --g-sliders: #9887ef; --g-tools: #d28e05; --g-yours: #eb6263;
+  color-scheme: dark; }
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px 32px; }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: 1.6rem; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 1rem; margin: 0 0 8px; }
+h3 { font-family: var(--font-display); font-weight: 600; font-size: 0.9rem; margin: 0 0 6px; }
+.lede { color: var(--muted); max-width: 76ch; margin: 4px 0 0; }
+header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 14px; }
+a { color: var(--accent); text-underline-offset: 2px; }
+.topline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+.topline b { font-family: var(--font-display); font-weight: 600; color: var(--ink); }
+.tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; border-bottom: 1px solid var(--line); margin-bottom: 14px; scrollbar-width: thin; }
+.tabs button { font: inherit; font-weight: 500; white-space: nowrap; border: 0; background: none; color: var(--muted); padding: 8px 12px;
+  cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding: 2px 0 12px; }
+.ctl { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ctl > span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+select, input[type=text], input[type=search] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 8px; max-width: 100%; }
+button.btn { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button.btn.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
+.seg button { font: inherit; border: 0; background: var(--panel); color: var(--ink); padding: 5px 10px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
+label.chk { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; padding: 5px 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+.finds { border-left: 3px solid var(--accent); margin-bottom: 14px; }
+.finds ul { margin: 0; padding-left: 18px; max-width: 100ch; }
+.finds li { margin: 3px 0; }
+.finds li b { font-weight: 600; }
+.spec { color: var(--muted); }
+.spec::before { content: "Speculative: "; font-weight: 600; color: var(--pos); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.grid2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 980px) { .grid2, .grid2.even { grid-template-columns: minmax(0, 1fr); } }
+.stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.scroll { overflow-x: auto; max-width: 100%; }
+.scroll canvas { display: block; cursor: crosshair; }
+.minis { display: flex; flex-wrap: wrap; gap: 14px 18px; }
+.mini { min-width: 0; max-width: 100%; }
+.mini .cap { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); align-items: center; margin: 6px 0; }
+.legend .row { display: inline-flex; gap: 5px; align-items: center; }
+.ramp { width: 120px; height: 8px; border-radius: 4px; border: 1px solid var(--line); }
+.note { color: var(--muted); font-size: 12px; margin: 8px 0 0; max-width: 100ch; }
+.empty { color: var(--muted); font-size: 12.5px; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+th { text-align: right; font-weight: 500; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; padding: 4px; }
+th:first-child, td:first-child { text-align: left; }
+td { padding: 3px 4px; text-align: right; border-top: 1px solid var(--grid); font-family: var(--font-mono); font-size: 12px; }
+td:first-child { font-family: var(--font-body); font-size: 12.5px; }
+tr.click { cursor: pointer; }
+tr.click:hover { background: var(--grid); }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; font-size: 12.5px; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.bar { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); vertical-align: middle; }
+.bar.negv { background: var(--pos); }
+.sw { width: 10px; height: 10px; flex: none; display: inline-block; }
+#tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+  max-width: 300px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); z-index: 5; font-size: 12.5px; overflow-wrap: anywhere; }
+#tip .v { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.drop { border: 2px dashed var(--line); border-radius: 8px; padding: 18px; text-align: center; color: var(--muted); }
+.drop.over { border-color: var(--accent); color: var(--ink); }
+.status { color: var(--muted); font-size: 12px; font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.status.err { color: var(--pos); }
+svg text { font-family: var(--font-mono); font-size: 10.5px; fill: var(--muted); }
+footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; max-width: 100ch; }
+footer h2 { color: var(--ink); }
+footer p { margin: 0 0 8px; }
+footer ul { margin: 0 0 8px; padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<nav class="topline" aria-label="Solstice links"><b>Solstice</b><a href="https://huggingface.co/ThalisAI/solstice-62m-pixel-art">Solstice 62M model</a><a href="https://huggingface.co/collections/ThalisAI/solstice-models-6b18cf1631dd7a55cbfab1e1">LoRA collection</a><a href="https://thalismind.github.io/solstice-embedding-atlas/">Embedding Atlas</a><a href="https://huggingface.co/spaces/ThalisAI/solstice-62m-webgpu">WebGPU playground</a></nav>
+
+<header>
+  <h1>Solstice LoRA Atlas</h1>
+  <p class="lede" id="lede">What each LoRA for Solstice 62M changes in the model: where the weight change sits, how big it is next to the base weights, how many directions it uses, and which LoRAs point the same way.</p>
+</header>
+
+<div class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-tab="where">Where and how much</button>
+  <button role="tab" data-tab="way">Which way</button>
+  <button role="tab" data-tab="lora">One LoRA</button>
+  <button role="tab" data-tab="compare">Compare two</button>
+  <button role="tab" data-tab="text">Text triggers</button>
+  <button role="tab" data-tab="add">Add a LoRA</button>
+</div>
+<p class="status" id="boot">Loading the atlas data…</p>
+
+<main id="main" hidden>
+<section id="tab-where" hidden>
+  <div class="card finds" id="find-where"></div>
+  <div class="controls">
+    <label class="ctl"><span>Measure</span><select id="hMetric">
+      <option value="rel">Change relative to the base weight (Frobenius)</option>
+      <option value="abs">Size of the change (Frobenius)</option>
+      <option value="s1">Largest direction relative to the base's largest</option>
+      <option value="erank">Effective rank (directions used)</option>
+      <option value="top1">Share of the change in its top direction</option>
+      <option value="init">Input side still inside the starting A</option></select></label>
+    <div class="ctl"><span>Columns</span><div class="seg" id="hCols" role="group" aria-label="Columns"></div></div>
+    <label class="ctl"><span>Rows</span><select id="hSort"><option value="group">By group</option><option value="size">By total change</option></select></label>
+    <label class="chk"><input type="checkbox" id="hRowNorm"> scale each row to its own maximum</label>
+  </div>
+  <div class="grid2">
+    <div class="card"><div class="legend" id="hLegend"></div><div class="scroll" id="hHeat"></div>
+      <p class="note">Click a cell for its singular values. Blank cells are layers that LoRA does not adapt. Columns follow the forward pass: 16×16 encoder, 8×8 core, 16×16 decoder, 32×32 pixel blocks.</p></div>
+    <div class="card" id="hDetail"><p class="empty">Click a cell to see how many directions that change uses.</p></div>
+  </div>
+</section>
+
+<section id="tab-way" hidden>
+  <div class="card finds" id="find-way"></div>
+  <div class="controls">
+    <label class="ctl"><span>Measure</span><select id="wMeasure">
+      <option value="cos">Cosine of the weight change</option>
+      <option value="out">Output-side subspace overlap (top 4)</option>
+      <option value="in">Input-side subspace overlap (top 4)</option></select></label>
+    <label class="ctl"><span>Layers</span><select id="wLayers"></select></label>
+    <label class="ctl"><span>Order</span><select id="wOrder"><option value="group">By group</option><option value="cluster">By similarity (clustered)</option></select></label>
+    <label class="ctl"><span>Map axes</span><select id="wAxes">
+      <option value="d01">Which way: components 1 · 2</option><option value="d12">Which way: components 2 · 3</option>
+      <option value="p01">Where: layer-profile components 1 · 2</option></select></label>
+    <label class="chk"><input type="checkbox" id="wLabels" checked> names on the map</label>
+  </div>
+  <div class="grid2 even">
+    <div class="card"><h2 id="wMatTitle">Similarity matrix</h2><div class="legend" id="wLegend"></div><div class="scroll" id="wMat"></div>
+      <p class="note" id="wMatNote"></p></div>
+    <div class="stack">
+      <div class="card"><h2>Map</h2><div class="legend" id="wMapLegend"></div><canvas id="wMap" style="width:100%;height:440px;display:block;cursor:crosshair"></canvas>
+        <p class="note" id="wMapNote"></p></div>
+      <div class="card"><h2>Mean cosine between groups</h2><div class="scroll" id="wGroups"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-lora" hidden>
+  <div class="controls">
+    <label class="ctl"><span>LoRA</span><select id="lSel"></select></label>
+    <button class="btn" id="lToCompare">Compare with its nearest</button>
+  </div>
+  <div class="card finds" id="find-lora"></div>
+  <div class="grid2 even">
+    <div class="stack">
+      <div class="card"><h2 id="lName"></h2><dl class="facts" id="lFacts"></dl></div>
+      <div class="card"><h2>Change across depth</h2><div class="legend" id="lProfLegend"></div><div id="lProf"></div>
+        <p class="note">Each point is one block: the change in all its layers together, relative to their base weights.</p></div>
+      <div class="card"><h2>Nearest LoRAs</h2><div class="scroll" id="lNear"></div><p class="note" id="lNearNote"></p></div>
+    </div>
+    <div class="stack">
+      <div class="card"><h2>Block by layer type</h2><div class="minis" id="lMinis"></div>
+        <p class="note">Rows are blocks in forward order, columns are layer types. Click a cell for its singular values.</p></div>
+      <div class="card" id="lDetail"><p class="empty">Click a cell above to see its singular values.</p></div>
+      <div class="card" id="lText"></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-compare" hidden>
+  <div class="controls">
+    <label class="ctl"><span>LoRA A</span><select id="cA"></select></label>
+    <label class="ctl"><span>LoRA B</span><select id="cB"></select></label>
+    <button class="btn" id="cSwap">Swap</button>
+  </div>
+  <div class="card finds" id="find-compare"></div>
+  <div class="grid2 even">
+    <div class="card"><h2>Layer by layer</h2><div class="minis" id="cMinis"></div>
+      <p class="note" id="cNote"></p></div>
+    <div class="stack">
+      <div class="card"><h2>By stage and layer type</h2><div class="scroll" id="cTable"></div></div>
+      <div class="card"><h2>Change across depth</h2><div class="legend" id="cProfLegend"></div><div id="cProf"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-text" hidden>
+  <div class="card finds" id="find-text"></div>
+  <div class="controls">
+    <label class="ctl"><span>Layers</span><select id="tLayers"><option value="kv">Cross-attention key and value</option><option value="ca.k">Key only</option><option value="ca.v">Value only</option></select></label>
+    <label class="ctl"><span>Phrases</span><select id="tCols"><option value="trig">Trigger phrases</option><option value="ctrl">Control words</option><option value="all">All</option></select></label>
+  </div>
+  <div class="card"><div class="legend" id="tLegend"></div><div class="scroll" id="tHeat"></div>
+    <p class="note" id="tNote"></p></div>
+</section>
+
+<section id="tab-add" hidden>
+  <div class="card finds" id="find-add"></div>
+  <div class="grid2 even">
+    <div class="card stack">
+      <h2>Load a LoRA</h2>
+      <div class="controls" style="padding:0">
+        <label class="ctl" style="flex:1 1 260px"><span>Hugging Face repo or file URL</span><input type="text" id="aRef" placeholder="ThalisAI/solstice-witch-hat-lora" autocomplete="off" spellcheck="false"></label>
+        <button class="btn primary" id="aLoad">Load</button>
+      </div>
+      <div id="aChoices"></div>
+      <div class="drop" id="aDrop">Drop a <code>.safetensors</code> LoRA here, or <label style="color:var(--accent);cursor:pointer;text-decoration:underline">choose a file<input type="file" id="aFile" accept=".safetensors" hidden></label>.<br>The file is read in this page and is not uploaded.</div>
+      <p class="status" id="aStatus"></p>
+    </div>
+    <div class="card"><h2>Loaded in this session</h2><div id="aList"><p class="empty">Nothing loaded yet.</p></div></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <h2>How to read this</h2>
+  <ul>
+    <li><b>The change.</b> A LoRA adds <code>ΔW = (alpha / rank) · B · A</code> to a linear layer. Everything here is computed from the small factors <code>A</code> and <code>B</code>; the full-size change is never built.</li>
+    <li><b>Relative change</b> is <code>‖ΔW‖ / ‖W‖</code> (Frobenius norms), with <code>W</code> from the d62-1211 teacher. Self-attention has one joined query/key/value layer in the model; it is split into its three parts here.</li>
+    <li><b>Effective rank</b> is the exponential of the entropy of the squared singular values: 1 means one direction carries everything, 16 means all sixteen are used equally.</li>
+    <li><b>Cosine</b> between two LoRAs is the Frobenius inner product of their changes over the product of the norms; across several layers the changes are joined into one long vector. A layer one LoRA does not adapt counts as zero.</li>
+    <li><b>Subspace overlap</b> is the mean squared cosine of the principal angles between the top-4 singular subspaces: 1 is the same subspace, and two unrelated subspaces of a 384-wide layer give about 0.01.</li>
+    <li><b>Shared start.</b> The published LoRAs were trained from the same seed, so each layer's <code>A</code> began as the same random matrix and <code>B</code> began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside that shared start, so input-side overlap is high for every pair and says little by itself.</li>
+    <li><b>Text triggers</b> uses Prism 60M, the small stand-in for the model's T5Gemma 2B encoder, and phrases on their own rather than full captions.</li>
+  </ul>
+  <p id="footBuild"></p>
+  <p>Solstice 62M and these LoRAs are trained on adults. Code and data here are Apache-2.0. <a href="https://huggingface.co/ThalisAI">ThalisAI on Hugging Face</a>.</p>
+</footer>
+<div id="tip" hidden></div>
+
+<script src="lora.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (v, d = 3) => v == null || Number.isNaN(v) ? "n/a" : Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(d).replace(/\.?0+$/, m => m.includes(".") ? "" : m);
+const pct = (v, d = 1) => Number.isNaN(v) ? "n/a" : (100 * v).toFixed(d) + "%";
+const sgn = v => Number.isNaN(v) ? "n/a" : (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(3);
+const median = a => { const s = Array.from(a).filter(x => !Number.isNaN(x)).sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : NaN; };
+const mean = a => { let s = 0, n = 0; for (const x of a) if (!Number.isNaN(x)) { s += x; n++; } return n ? s / n : NaN; };
+
+let D, T, NL, N0, LORAS, STAGE_IDS, TYPE_IDS, BLOCKS;
+const USER = [];   // loaded in this session: per-layer arrays and sketches
+const S = { tab: "where", hCols: "block", hSel: null, lora: 0, lSel: null, a: 0, b: 1 };
+
+// ---- colours ---------------------------------------------------------------------------------------
+let CSS = {};
+function readCss() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ["bg", "panel", "ink", "muted", "line", "grid", "accent", "neg", "mid", "pos", "seq-lo", "seq-hi", "blank",
+                   "g-styles", "g-holiday", "g-characters", "g-sliders", "g-tools", "g-yours"]) CSS[k] = cs.getPropertyValue("--" + k).trim();
+}
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(",")})`; };
+const seq = t => Number.isNaN(t) ? CSS.blank : mix(CSS["seq-lo"], CSS["seq-hi"], Math.max(0, Math.min(1, t)));
+const div = t => Number.isNaN(t) ? CSS.blank : t < 0 ? mix(CSS.mid, CSS.neg, Math.min(1, -t)) : mix(CSS.mid, CSS.pos, Math.min(1, t));
+const gcol = g => CSS["g-" + g] || CSS.muted;
+const SHAPE = { styles: "circle", holiday: "square", characters: "triangle", sliders: "diamond", tools: "plus", yours: "star" };
+function drawShape(ctx, shape, x, y, r) {
+  ctx.beginPath();
+  if (shape === "circle") ctx.arc(x, y, r, 0, 6.2832);
+  else if (shape === "square") ctx.rect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8);
+  else if (shape === "triangle") { ctx.moveTo(x, y - r * 1.15); ctx.lineTo(x + r * 1.1, y + r * 0.85); ctx.lineTo(x - r * 1.1, y + r * 0.85); ctx.closePath(); }
+  else if (shape === "diamond") { ctx.moveTo(x, y - r * 1.25); ctx.lineTo(x + r * 1.25, y); ctx.lineTo(x, y + r * 1.25); ctx.lineTo(x - r * 1.25, y); ctx.closePath(); }
+  else if (shape === "plus") { const a = r * 0.45, b = r * 1.2; ctx.rect(x - a, y - b, 2 * a, 2 * b); ctx.rect(x - b, y - a, 2 * b, 2 * a); }
+  else { for (let i = 0; i < 10; i++) { const rr = i % 2 ? r * 0.6 : r * 1.4, an = -1.5708 + i * 0.6283; ctx[i ? "lineTo" : "moveTo"](x + rr * Math.cos(an), y + rr * Math.sin(an)); } ctx.closePath(); }
+}
+function shapeSvg(g) {
+  const c = gcol(g), s = SHAPE[g];
+  const p = { circle: `<circle cx="6" cy="6" r="4.5"/>`, square: `<rect x="2" y="2" width="8" height="8"/>`, triangle: `<path d="M6 1 11 10.5 1 10.5Z"/>`,
+              diamond: `<path d="M6 0.5 11.5 6 6 11.5 0.5 6Z"/>`, plus: `<path d="M4 1h4v3h3v4H8v3H4V8H1V4h3Z"/>`, star: `<path d="M6 0 7.6 4.2 12 4.4 8.6 7.2 9.7 11.5 6 9.1 2.3 11.5 3.4 7.2 0 4.4 4.4 4.2Z"/>` }[s];
+  return `<svg width="12" height="12" viewBox="0 0 12 12" fill="${c}" aria-hidden="true">${p}</svg>`;
+}
+const groupLegend = () => [...D.group_order, ...(USER.length ? ["yours"] : [])].map(g => `<span class="row">${shapeSvg(g)}${g}</span>`).join("");
+
+// ---- tooltip ---------------------------------------------------------------------------------------
+function showTip(html, x, y) {
+  const t = $("tip");
+  t.innerHTML = html; t.hidden = false;
+  const w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = Math.max(4, Math.min(innerWidth - w - 4, x + 14)) + "px";
+  t.style.top = (y + h + 18 > innerHeight ? Math.max(4, y - h - 10) : y + 14) + "px";
+}
+const hideTip = () => { $("tip").hidden = true; };
+document.addEventListener("mousemove", e => { const el = e.target.closest && e.target.closest("[data-tip]"); if (el) showTip(el.dataset.tip, e.clientX, e.clientY); else if (!e.target.closest || !e.target.closest("canvas")) hideTip(); });
+
+// ---- data access -------------------------------------------------------------------------------------
+const nAll = () => N0 + USER.length;
+function layerVal(name, i, l) {   // fro, s1, erank, r90, top1, init
+  if (i < N0) {
+    if (name === "init") { const v = T.init_share[i * NL + l]; return v === 255 ? NaN : v / 254; }
+    const v = T[name][i * NL + l];
+    return name === "r90" ? (Number.isNaN(T.fro[i * NL + l]) ? NaN : v) : v;
+  }
+  if (name === "init") return NaN;
+  return USER[i - N0][name][l];
+}
+const has = (i, l) => !Number.isNaN(layerVal("fro", i, l));
+function specOf(i, l) { return i < N0 ? T.spec.subarray((i * NL + l) * D.rmax, (i * NL + l + 1) * D.rmax) : USER[i - N0].spec[l]; }
+const K2 = () => D.sketch.size * D.sketch.size;
+function sketchUnit(i, l) {   // unit-length sketch of a layer as Float32Array, cached
+  const cache = sketchUnit.cache || (sketchUnit.cache = new Map()), key = i * 1000 + l;
+  let v = cache.get(key);
+  if (!v) {
+    const k = K2();
+    v = i < N0 ? Float32Array.from(T.sketch.subarray((i * NL + l) * k, (i * NL + l + 1) * k)) : Float32Array.from(USER[i - N0].sketch[l]);
+    let n = 0; for (const x of v) n += x * x;
+    n = Math.sqrt(n) || 1; for (let q = 0; q < k; q++) v[q] /= n;
+    if (cache.size > 40000) cache.clear();
+    cache.set(key, v);
+  }
+  return v;
+}
+function cosLayer(l, i, j) {
+  if (!has(i, l) || !has(j, l)) return NaN;
+  if (i === j) return 1;
+  if (i < N0 && j < N0) return T.cos[(l * N0 + i) * N0 + j] / 32767;
+  const a = sketchUnit(i, l), b = sketchUnit(j, l);
+  let s = 0; for (let q = 0; q < a.length; q++) s += a[q] * b[q];
+  return s;
+}
+function ovLayer(which, l, i, j) {
+  if (i >= N0 || j >= N0) return NaN;
+  const v = T[which === "out" ? "ov_out" : "ov_in"][(l * N0 + i) * N0 + j];
+  return v === 255 ? NaN : v / 254;
+}
+function agg(metric, i, ls) {
+  let f2 = 0, b2 = 0, w = 0, acc = 0, any = false;
+  for (const l of ls) {
+    const f = layerVal("fro", i, l);
+    if (Number.isNaN(f)) continue;
+    any = true; f2 += f * f; b2 += D.layers[l].base_fro ** 2;
+    if (metric === "s1") { acc += f * f * layerVal("s1", i, l) / D.layers[l].base_s1; w += f * f; }
+    else if (metric !== "rel" && metric !== "abs") { const v = layerVal(metric, i, l); if (!Number.isNaN(v)) { acc += f * f * v; w += f * f; } }
+  }
+  if (!any) return NaN;
+  if (metric === "rel") return Math.sqrt(f2 / b2);
+  if (metric === "abs") return Math.sqrt(f2);
+  return w ? acc / w : NaN;
+}
+function cosAgg(i, j, ls) {
+  let num = 0, a = 0, b = 0;
+  for (const l of ls) {
+    const fi = layerVal("fro", i, l), fj = layerVal("fro", j, l);
+    if (!Number.isNaN(fi)) a += fi * fi;
+    if (!Number.isNaN(fj)) b += fj * fj;
+    if (!Number.isNaN(fi) && !Number.isNaN(fj)) num += cosLayer(l, i, j) * fi * fj;
+  }
+  return a && b ? num / Math.sqrt(a * b) : NaN;
+}
+function ovAgg(which, i, j, ls) { return i === j ? 1 : mean(ls.map(l => ovLayer(which, l, i, j))); }
+const ALL = () => D.layers.map((_, l) => l);
+const layersWhere = f => D.layers.map((L, l) => f(L) ? l : -1).filter(l => l >= 0);
+const blockLabel = b => `${b.stage} ${b.block}`;
+const layerLabel = l => `${D.layers[l].stage} ${D.layers[l].block} · ${D.layers[l].type}`;
+const typeLabel = t => D.types.find(x => x.id === t).label;
+function rowOrder(mode) {
+  const idx = [...Array(nAll()).keys()];
+  const g = i => LORAS[i].group === "yours" ? -1 : D.group_order.indexOf(LORAS[i].group);
+  if (mode === "size") { const all = ALL(); const v = idx.map(i => agg("rel", i, all)); return idx.sort((a, b) => v[b] - v[a]); }
+  if (mode === "cluster") return [...idx.slice(N0), ...D.leaf_order];
+  return idx.sort((a, b) => g(a) - g(b) || a - b);
+}
+function nearest(i, ls) {
+  return [...Array(nAll()).keys()].filter(j => j !== i).map(j => [j, cosAgg(i, j, ls)]).filter(x => !Number.isNaN(x[1])).sort((a, b) => b[1] - a[1]);
+}
+
+// ---- heatmap component -------------------------------------------------------------------------------
+/* o: rows [{label, group?}], cols [{label, band?}], val(r, c), paint(v), cw, ch, labelW, tip(r, c), click(r, c),
+      rowClick(r), sel {r, c}, rowGap(r) -> true to open a gap before row r, colLabels (bool) */
+function heat(box, o) {
+  const cw = o.cw, ch = o.ch, lw = o.labelW == null ? 128 : o.labelW, R = o.rows.length, C = o.cols.length;
+  const bands = [];
+  o.cols.forEach((c, i) => { if (c.band != null && (!bands.length || bands[bands.length - 1].name !== c.band)) bands.push({ name: c.band, from: i, to: i }); else if (bands.length) bands[bands.length - 1].to = i; });
+  const colLab = o.colLabels !== false && cw >= 9;
+  const headH = (bands.length ? 15 : 0) + (colLab ? (o.colLabH || 44) : 0) + 3;
+  const xs = [], ys = [];
+  let x = lw; o.cols.forEach((c, i) => { if (i && c.band != null && c.band !== o.cols[i - 1].band) x += 3; xs.push(x); x += cw; });
+  let y = headH; o.rows.forEach((r, i) => { if (i && o.rowGap && o.rowGap(i)) y += 4; ys.push(y); y += ch; });
+  const W = x + 1, H = y + 1, dpr = window.devicePixelRatio || 1;
+  let cv = box.querySelector("canvas");
+  if (!cv) { cv = document.createElement("canvas"); box.innerHTML = ""; box.appendChild(cv); }
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.font = "10.5px " + getComputedStyle(document.body).fontFamily; ctx.textBaseline = "middle";
+  ctx.fillStyle = CSS.muted; ctx.textAlign = "center";
+  for (const b of bands) {
+    const x0 = xs[b.from], x1 = xs[b.to] + cw;
+    if (x1 - x0 > ctx.measureText(b.name).width) ctx.fillText(b.name, (x0 + x1) / 2, 7);
+    ctx.fillRect(x0, 14, x1 - x0 - 1, 1);
+  }
+  if (colLab) { ctx.textAlign = "left"; o.cols.forEach((c, i) => { ctx.save(); ctx.translate(xs[i] + cw / 2, headH - 4); ctx.rotate(-Math.PI / 2); ctx.fillText(c.label, 0, 0); ctx.restore(); }); }
+  o.rows.forEach((r, ri) => {
+    if (lw) {
+      ctx.textAlign = "right"; ctx.fillStyle = CSS.ink;
+      let lab = r.label; while (lab.length > 3 && ctx.measureText(lab).width > lw - (r.group ? 20 : 6)) lab = lab.slice(0, -2) + "…";
+      if (ch >= 10) ctx.fillText(lab, lw - 5, ys[ri] + ch / 2);
+      if (r.group) { ctx.fillStyle = gcol(r.group); drawShape(ctx, SHAPE[r.group], 6, ys[ri] + ch / 2, Math.min(3.6, ch / 2.6)); ctx.fill(); }
+    }
+    for (let ci = 0; ci < C; ci++) { ctx.fillStyle = o.paint(o.val(ri, ci), ri, ci); ctx.fillRect(xs[ci], ys[ri], cw - (cw > 5 ? 1 : 0), ch - (ch > 5 ? 1 : 0)); }
+  });
+  if (o.sel && o.sel.r >= 0 && o.sel.c >= 0 && o.sel.r < R && o.sel.c < C) { ctx.strokeStyle = CSS.ink; ctx.lineWidth = 2; ctx.strokeRect(xs[o.sel.c] - 1, ys[o.sel.r] - 1, cw + 1, ch + 1); }
+  const hit = e => {
+    const b = cv.getBoundingClientRect(), px = e.clientX - b.left, py = e.clientY - b.top;
+    let r = -1, c = -1;
+    for (let i = 0; i < R; i++) if (py >= ys[i] && py < ys[i] + ch) r = i;
+    for (let i = 0; i < C; i++) if (px >= xs[i] && px < xs[i] + cw) c = i;
+    return { r, c, label: px < lw };
+  };
+  cv.onmousemove = e => { const h = hit(e); if (h.r >= 0 && h.c >= 0 && o.tip) showTip(o.tip(h.r, h.c), e.clientX, e.clientY); else hideTip(); };
+  cv.onmouseleave = hideTip;
+  cv.onclick = e => { const h = hit(e); if (h.r >= 0 && h.c >= 0 && o.click) o.click(h.r, h.c); else if (h.r >= 0 && h.label && o.rowClick) o.rowClick(h.r); };
+  cv.style.cursor = o.click ? "pointer" : "crosshair";
+}
+const rampLegend = (lo, hi, kind, extra = "") => `<span class="row">${esc(lo)}<span class="ramp" style="background:linear-gradient(90deg,${kind === "div" ? `${CSS.neg},${CSS.mid},${CSS.pos}` : `${CSS["seq-lo"]},${CSS["seq-hi"]}`})"></span>${esc(hi)}</span>${extra}`;
+
+// ---- small SVG charts ---------------------------------------------------------------------------------
+function specChart(i, l, max, w = 150, h = 70) {
+  const s = specOf(i, l), n = s.length, bw = (w - 4) / n;
+  const m = max || s[0] || 1;
+  let bars = "";
+  for (let k = 0; k < n; k++) { const bh = Math.max(s[k] > 0 ? 1 : 0, (h - 16) * s[k] / m); bars += `<rect x="${(2 + k * bw).toFixed(1)}" y="${(h - 14 - bh).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${CSS.accent}" data-tip="direction ${k + 1}: singular value ${fmt(s[k])}"/>`; }
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="singular values"><line x1="2" x2="${w - 2}" y1="${h - 14}" y2="${h - 14}" stroke="${CSS.line}"/>${bars}<text x="2" y="${h - 3}">1</text><text x="${w - 2}" y="${h - 3}" text-anchor="end">${n}</text></svg>`;
+}
+function specPanel(i, ls, title) {
+  const present = ls.filter(l => has(i, l));
+  if (!present.length) return `<h2>${esc(title)}</h2><p class="empty">${esc(LORAS[i].id)} does not adapt ${ls.length > 1 ? "these layers" : "this layer"}.</p>`;
+  const max = Math.max(...present.map(l => specOf(i, l)[0]));
+  const head = `<h2>${esc(title)}</h2><p class="note" style="margin:0 0 8px">Singular values of the change, largest first${present.length > 1 ? ", on one shared scale" : ""}. Effective rank ${fmt(agg("erank", i, present))}; ${pct(agg("top1", i, present), 0)} of the change is in the top direction; relative change ${pct(agg("rel", i, present), 2)}.</p>`;
+  const one = l => `<div class="mini"><div class="cap">${esc(layerLabel(l))} · rank ${fmt(layerVal("erank", i, l))}</div>${specChart(i, l, max, present.length > 1 ? 132 : 300, present.length > 1 ? 62 : 120)}</div>`;
+  return head + `<div class="minis">${present.map(one).join("")}</div>`;
+}
+/* series: [{name, color, dash, values[]}], x labels = blocks */
+function profileChart(series, w = 520, h = 190) {
+  const n = BLOCKS.length, L = 40, Rm = 8, Tm = 8, Bm = 30, pw = w - L - Rm, ph = h - Tm - Bm;
+  const max = Math.max(1e-9, ...series.flatMap(s => s.values.filter(v => !Number.isNaN(v)))) * 1.08;
+  const X = k => L + pw * (k + 0.5) / n, Y = v => Tm + ph * (1 - v / max);
+  let g = "";
+  for (let t = 0; t <= 4; t++) { const v = max * t / 4; g += `<line x1="${L}" x2="${w - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="${CSS.grid}"/><text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end">${(100 * v).toFixed(1)}%</text>`; }
+  let from = 0;
+  D.stages.forEach(st => { const cnt = BLOCKS.filter(b => b.stage === st.id).length; if (!cnt) return; const x0 = L + pw * from / n, x1 = L + pw * (from + cnt) / n;
+    g += `<line x1="${x0 + 2}" x2="${x1 - 2}" y1="${h - 16}" y2="${h - 16}" stroke="${CSS.line}"/><text x="${(x0 + x1) / 2}" y="${h - 4}" text-anchor="middle">${st.id}</text>`; from += cnt; });
+  for (const s of series) {
+    let d = "", pen = false;
+    s.values.forEach((v, k) => { if (Number.isNaN(v)) { pen = false; return; } d += `${pen ? "L" : "M"}${X(k).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; });
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} stroke-linejoin="round"/>`;
+    if (!s.dash) s.values.forEach((v, k) => { if (!Number.isNaN(v)) g += `<circle cx="${X(k).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.5" fill="${s.color}" stroke="${CSS.panel}"/>`; });
+  }
+  for (let k = 0; k < n; k++) g += `<rect x="${L + pw * k / n}" y="${Tm}" width="${pw / n}" height="${ph}" fill="transparent" data-tip="${esc(`<b>${blockLabel(BLOCKS[k])}</b>` + series.map(s => `<div class="v">${esc(s.name)}: ${pct(s.values[k], 2)}</div>`).join(""))}"/>`;
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-width:${w}px" role="img" aria-label="relative change per block">${g}</svg>`;
+}
+const lineLegend = series => series.map(s => `<span class="row"><svg width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="${s.color}" stroke-width="2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""}/></svg>${esc(s.name)}</span>`).join("");
+
+// ---- findings ----------------------------------------------------------------------------------------
+let F;
+function computeFindings() {
+  const all = ALL(), pub = [...Array(N0).keys()], byG = g => pub.filter(i => LORAS[i].group === g);
+  const tot = pub.map(i => agg("rel", i, all));
+  const share = (i, ls) => { let a = 0, b = 0; for (const l of all) { const f = layerVal("fro", i, l); if (!Number.isNaN(f)) { b += f * f; if (ls.has(l)) a += f * f; } } return a / b; };
+  const set = f => new Set(layersWhere(f));
+  const pix = set(L => L.stage === "pix"), kv = set(L => L.type === "ca.k" || L.type === "ca.v"), mlpIn = set(L => L.type === "mlp.in");
+  const full = pub.filter(i => all.every(l => has(i, l)));
+  const rank = a => { const o = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]); const r = []; o.forEach((p, k) => r[p[1]] = k); return r; };
+  const corr = (a, b) => { const ma = mean(a), mb = mean(b); let n = 0, x = 0, y = 0; a.forEach((v, i) => { n += (v - ma) * (b[i] - mb); x += (v - ma) ** 2; y += (b[i] - mb) ** 2; }); return n / Math.sqrt(x * y); };
+  const withSteps = pub.filter(i => LORAS[i].steps);
+  const er = pub.map(i => agg("erank", i, all));
+  const typeMed = (m, t) => median(pub.map(i => agg(m, i, layersWhere(L => L.type === t))));
+  const cosM = pub.map(i => pub.map(j => cosAgg(i, j, all)));
+  const pairs = [];
+  for (let i = 0; i < N0; i++) for (let j = i + 1; j < N0; j++) pairs.push([cosM[i][j], i, j]);
+  pairs.sort((a, b) => b[0] - a[0]);
+  const texted = pub.filter(i => LORAS[i].text);
+  F = {
+    tot, er, cosM, pairs, all,
+    totMed: median(tot), totMin: Math.min(...tot), totMax: Math.max(...tot),
+    biggest: pub.slice().sort((a, b) => tot[b] - tot[a]).slice(0, 3), smallest: pub.slice().sort((a, b) => tot[a] - tot[b]).slice(0, 3),
+    gTot: Object.fromEntries(D.group_order.map(g => [g, median(byG(g).map(i => tot[i]))])),
+    gSteps: Object.fromEntries(D.group_order.map(g => [g, median(byG(g).map(i => LORAS[i].steps || NaN))])),
+    stepCorr: corr(rank(withSteps.map(i => LORAS[i].steps)), rank(withSteps.map(i => tot[i]))),
+    pixShare: Object.fromEntries(D.group_order.map(g => [g, mean(byG(g).filter(i => full.includes(i)).map(i => share(i, pix)))])),
+    kvShare: Object.fromEntries(D.group_order.map(g => [g, mean(byG(g).map(i => share(i, kv)))])),
+    mlpShare: mean(pub.map(i => share(i, mlpIn))), mlpRel: typeMed("rel", "mlp.in"), otherRel: median(TYPE_IDS.filter(t => t !== "mlp.in").map(t => typeMed("rel", t))),
+    noPix: Object.fromEntries(D.group_order.map(g => [g, byG(g).filter(i => !full.includes(i)).length])), count: Object.fromEntries(D.group_order.map(g => [g, byG(g).length])),
+    erMed: median(er), erType: Object.fromEntries(TYPE_IDS.map(t => [t, typeMed("erank", t)])), top1Type: Object.fromEntries(TYPE_IDS.map(t => [t, typeMed("top1", t)])),
+    erStepCorr: corr(rank(withSteps.map(i => LORAS[i].steps)), rank(withSteps.map(i => er[i]))),
+    aCos: median(Array.from(T.a_cos)), initMed: median(pub.map(i => agg("init", i, all))),
+    ovOut: mean(pairs.map(p => ovAgg("out", p[1], p[2], all))), ovIn: mean(pairs.map(p => ovAgg("in", p[1], p[2], all))),
+    cosMean: mean(pairs.map(p => p[0])),
+    texted: texted.length, textTop: texted.filter(i => LORAS[i].text.best_rank === 1).length,
+    textG: Object.fromEntries(D.group_order.map(g => [g, [byG(g).filter(i => LORAS[i].text && LORAS[i].text.best_rank === 1).length, byG(g).filter(i => LORAS[i].text).length]])),
+    textWeak: texted.filter(i => LORAS[i].text.z < 1 && LORAS[i].group !== "sliders").map(i => LORAS[i].id),
+  };
+}
+const names = idx => idx.map(i => esc(LORAS[i].id)).join(", ");
+function findWhere() {
+  const g = F.gTot, G = D.group_order;
+  $("find-where").innerHTML = `<h2>What this shows</h2><ul>
+  <li><b>Every LoRA changes every layer it adapts by a few percent, spread evenly through the network.</b> The median LoRA moves the weights by ${pct(F.totMed)} of their norm (from ${pct(F.totMin)} to ${pct(F.totMax)}). No block or layer type stands out as "where the LoRA lives": relative change is about ${pct(F.otherRel)} for most layer types and ${pct(F.mlpRel)} for the MLP input.</li>
+  <li><b>Size follows training length more than subject.</b> The largest are ${names(F.biggest)}, the smallest ${names(F.smallest)}. Median by group: ${G.map(x => `${x} ${pct(g[x])} (${fmt(F.gSteps[x])} steps)`).join(", ")}. Rank correlation of size with training steps: ${fmt(F.stepCorr, 2)}.</li>
+  <li><b>Sliders are the odd group.</b> They are the smallest, and they put ${pct(F.pixShare.sliders, 0)} of their change in the two 32×32 pixel blocks, against ${pct(F.pixShare.styles, 0)} for styles and ${pct(F.pixShare.holiday, 0)} for holiday LoRAs. <span class="spec">colour and shading shifts are decided late, per pixel, so a slider needs the pixel blocks more than a subject does.</span></li>
+  <li><b>Holiday accessories lean on the text-reading layers a little more:</b> ${pct(F.kvShare.holiday, 0)} of their change is in cross-attention keys and values, against ${pct(F.kvShare.styles, 0)} for styles, ${pct(F.kvShare.characters, 0)} for characters and ${pct(F.kvShare.sliders, 0)} for sliders (which have no trigger).</li>
+  <li><b>Blank pixel columns are a training choice, not a finding:</b> ${F.noPix.characters} of ${F.count.characters} character LoRAs were trained without the pixel blocks. The MLP input holds ${pct(F.mlpShare, 0)} of the raw change only because it is the largest matrix; use the relative measure to compare layers.</li>
+  <li><b>Rank 16 is mostly unused</b> (switch the measure to effective rank). The median LoRA uses about ${fmt(F.erMed, 2)} effective directions per layer: ${fmt(F.erType["mlp.in"], 2)} in the MLP input (${pct(F.top1Type["mlp.in"], 0)} of the change in one direction), ${fmt(F.erType["sa.q"], 2)} to ${fmt(F.erType["sa.k"], 2)} in self-attention query and key, ${fmt(F.erType["sa.o"], 2)} in the self-attention output. <span class="spec">a rank of 4 to 8 might train the same LoRAs; nobody has tested that here.</span></li></ul>`;
+}
+function findWay() {
+  const gs = D.group_stats, m = gs.mean, G = D.group_order, gi = n => G.indexOf(n);
+  const top = F.pairs.filter(p => LORAS[p[1]].repo !== LORAS[p[2]].repo).slice(0, 3), low = F.pairs[F.pairs.length - 1];
+  const fam = F.pairs.filter(p => LORAS[p[1]].repo === LORAS[p[2]].repo).map(p => p[0]);
+  $("find-way").innerHTML = `<h2>What this shows</h2><ul>
+  <li><b>LoRAs of one kind point the same way.</b> A LoRA's three nearest neighbours are in its own group ${pct(gs.nn3_same_group, 0)} of the time (${pct(gs.nn3_chance, 0)} by chance; shuffling the group labels ${gs.perm_n.toLocaleString()} times never matched the real gap). Mean cosine inside a group: styles ${sgn(m[gi("styles")][gi("styles")])}, holiday ${sgn(m[gi("holiday")][gi("holiday")])}, characters ${sgn(m[gi("characters")][gi("characters")])}.</li>
+  <li><b>Characters separate from styles; holiday accessories sit with the styles.</b> Styles to holiday ${sgn(m[gi("styles")][gi("holiday")])}, but characters to styles only ${sgn(m[gi("characters")][gi("styles")])}. <span class="spec">part of this is how each kind was made (different training pictures, and most characters skip the pixel blocks), not only what it draws.</span></li>
+  <li><b>Sliders point nowhere near anything, each other included</b> (mean ${sgn(m[gi("sliders")][gi("sliders")])} among sliders, about zero to every group). The most opposed pair in the set is ${esc(LORAS[low[1]].id)} and ${esc(LORAS[low[2]].id)} at ${sgn(low[0])}.</li>
+  <li><b>Closest pairs:</b> ${top.map(p => `${esc(LORAS[p[1]].id)} and ${esc(LORAS[p[2]].id)} (${sgn(p[0])})`).join(", ")}${fam.length ? `; files from one repo, such as the four console eras, reach ${sgn(Math.max(...fam))}` : ""}.</li>
+  <li><b>The average pair is slightly aligned</b> (mean cosine ${sgn(F.cosMean)}, where unrelated changes would give 0.00 ± 0.01). <span class="spec">a shared pull from prior preservation, which every LoRA except the sliders trains with.</span></li>
+  <li><b>Read the input side with care.</b> Every published LoRA started from the same random A (median cosine ${fmt(F.aCos, 2)} between a trained A and that start), so input-side overlap is high for every pair (mean ${fmt(F.ovIn, 2)}). The output side starts at zero and is fully learned: mean overlap ${fmt(F.ovOut, 2)}, several times the ${fmt(D.top_k / 384, 2)} of unrelated subspaces.</li></ul>`;
+}
+function findText() {
+  if (!D.text) { $("find-text").innerHTML = "<h2>Not built</h2><p>This build left the text part out.</p>"; return; }
+  const g = F.textG;
+  $("find-text").innerHTML = `<h2>What this shows</h2><ul>
+  <li><b>Most LoRAs are tuned to their own trigger.</b> Cross-attention keys and values are the only adapted layers that read the prompt. Feeding each of ${D.text.phrases.length} phrases through them, ${F.textTop} of ${F.texted} LoRAs change their output most for their own trigger.</li>
+  <li><b>By group:</b> holiday ${g.holiday[0]} of ${g.holiday[1]}, styles ${g.styles[0]} of ${g.styles[1]}, characters ${g.characters[0]} of ${g.characters[1]}. Holiday accessories are the most sharply tuned.</li>
+  <li><b>Some names barely register:</b> ${F.textWeak.map(esc).join(", ") || "none"} respond to their trigger no more than to an ordinary word. <span class="spec">those LoRAs may bind to the description that follows the name, or the small stand-in encoder may blur rare names; the cards show they work in use.</span></li>
+  <li><b>Sliders have no trigger.</b> Their rows use the words for their two ends, and those words are not special to them, as expected for an adapter steered by strength.</li>
+  <li>Measured with <b>Prism 60M</b>, a small stand-in for the model's T5Gemma 2B encoder, on phrases alone. Treat single cells as rough.</li></ul>`;
+}
+function findAdd() {
+  const s = D.sketch;
+  $("find-add").innerHTML = `<h2>Analyse a LoRA that is not in the atlas</h2><ul>
+  <li>Give a public Hugging Face repo or drop a file. The page reads the file's factors and computes each layer's size, singular values and effective rank exactly, then adds the LoRA to every view as <b>yours</b>.</li>
+  <li><b>Comparison with the published set is an estimate.</b> The atlas stores a ${s.size}×${s.size} random projection of each published layer change, and the page projects yours the same way. On the published set, the estimated whole-LoRA cosine tracks the exact one with correlation ${fmt(s.overall_r, 3)} (mean error ${fmt(s.overall_mae, 2)}); single layers are rough (correlation ${fmt(s.layer_r, 2)}, mean error ${fmt(s.layer_mae, 2)}). The estimate finds the same nearest LoRA ${pct(s.nn1_agree, 0)} of the time and ${pct(s.top5_overlap, 0)} of the same top five.</li>
+  <li>Your LoRA is placed on the maps by projecting it onto the published set's axes (a linear, out-of-sample projection; the axes do not move). Subspace overlap and the text view need the full published factors and are not available for loaded LoRAs.</li>
+  <li>It must be a LoRA for Solstice 62M d62-1211, in the model's own format: <code>&lt;module&gt;.A</code> and <code>&lt;module&gt;.B</code> tensors with <code>rank</code> and <code>alpha</code> in the metadata.</li></ul>`;
+}
+
+// ---- tab: where --------------------------------------------------------------------------------------
+function colSets(mode) {
+  if (mode === "block") return BLOCKS.map(b => ({ label: String(b.block), band: b.stage, title: blockLabel(b), ls: layersWhere(L => L.stage === b.stage && L.block === b.block) }));
+  if (mode === "type") return TYPE_IDS.map(t => ({ label: t, title: typeLabel(t), ls: layersWhere(L => L.type === t) }));
+  return D.layers.map((L, l) => ({ label: L.type, band: `${L.stage} ${L.block}`, title: layerLabel(l), ls: [l] }));
+}
+const METRIC = {
+  rel: { name: "relative change", f: v => pct(v, 2) }, abs: { name: "size of the change", f: v => fmt(v) }, s1: { name: "largest direction, relative", f: v => pct(v, 1) },
+  erank: { name: "effective rank", f: v => fmt(v) }, top1: { name: "share in the top direction", f: v => pct(v, 0) }, init: { name: "input side inside the starting A", f: v => pct(v, 0) },
+};
+function drawWhere() {
+  const metric = $("hMetric").value, cols = colSets(S.hCols), order = rowOrder($("hSort").value), rowNorm = $("hRowNorm").checked;
+  const V = order.map(i => cols.map(c => agg(metric, i, c.ls)));
+  const flat = V.flat().filter(v => !Number.isNaN(v)).sort((a, b) => a - b);
+  const fixed = metric === "top1" || metric === "init";
+  const hi = fixed ? 1 : metric === "erank" ? Math.max(4, flat[Math.floor(flat.length * 0.98)] || 1) : flat[Math.floor(flat.length * 0.98)] || 1;
+  const lo = metric === "erank" ? 1 : 0;
+  const rowMax = V.map(r => Math.max(...r.filter(v => !Number.isNaN(v)), 1e-30));
+  const m = METRIC[metric];
+  $("hLegend").innerHTML = rampLegend(rowNorm ? "0" : m.f(lo), rowNorm ? "row maximum" : m.f(hi) + (fixed ? "" : " or more"), "seq", `<span class="row">${esc(m.name)}</span><span class="row" style="margin-left:auto">${groupLegend()}</span>`);
+  const sel = S.hSel ? { r: order.indexOf(S.hSel.i), c: S.hSel.mode === S.hCols ? S.hSel.c : -1 } : null;
+  heat($("hHeat"), {
+    rows: order.map(i => ({ label: LORAS[i].id, group: LORAS[i].group })), cols, cw: S.hCols === "layer" ? 5 : S.hCols === "block" ? 22 : 34, ch: 14,
+    colLabH: S.hCols === "type" ? 46 : 16, colLabels: S.hCols !== "layer",
+    rowGap: r => $("hSort").value === "group" && LORAS[order[r]].group !== LORAS[order[r - 1]].group,
+    val: (r, c) => V[r][c], paint: (v, r) => seq(Number.isNaN(v) ? NaN : rowNorm ? v / rowMax[r] : (v - lo) / (hi - lo)), sel,
+    tip: (r, c) => `<b>${esc(LORAS[order[r]].id)}</b> · ${esc(cols[c].title)}<div class="v">${esc(m.name)}: ${m.f(V[r][c])}</div>${Number.isNaN(V[r][c]) && metric !== "init" ? '<div class="v">not adapted</div>' : ""}`,
+    click: (r, c) => { S.hSel = { i: order[r], c, mode: S.hCols }; drawWhere(); },
+    rowClick: r => openLora(order[r]),
+  });
+  if (S.hSel && S.hSel.mode === S.hCols && S.hSel.i < nAll()) {
+    const c = cols[S.hSel.c];
+    $("hDetail").innerHTML = specPanel(S.hSel.i, c.ls, `${LORAS[S.hSel.i].id} · ${c.title}`) + `<p style="margin:10px 0 0"><button class="btn" id="hOpen">Open ${esc(LORAS[S.hSel.i].id)}</button></p>`;
+    $("hOpen").onclick = () => openLora(S.hSel.i);
+  }
+}
+
+// ---- tab: which way ----------------------------------------------------------------------------------
+function waySets() {
+  const v = $("wLayers").value;
+  if (v === "all") return ALL();
+  const [k, id] = v.split(":");
+  return layersWhere(L => (k === "s" ? L.stage : L.type) === id);
+}
+function mapCoords(mode) {
+  const n = nAll(), pts = [], kx = mode === "d12" ? 1 : 0, ky = kx + 1, src = mode[0] === "p" ? T.pc_prof : T.pc_dir;
+  for (let i = 0; i < N0; i++) pts.push([src[i * 6 + kx], src[i * 6 + ky]]);
+  for (let u = 0; u < n - N0; u++) pts.push([USER[u][mode[0] === "p" ? "pcProf" : "pcDir"][kx], USER[u][mode[0] === "p" ? "pcProf" : "pcDir"][ky]]);
+  return pts;
+}
+let mapHit = [];
+function drawMap() {
+  const cv = $("wMap"), mode = $("wAxes").value, pts = mapCoords(mode), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), pad = 26;
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = (W - 2 * pad - 60) / (x1 - x0 || 1), sy = (H - 2 * pad) / (y1 - y0 || 1);   // each axis fills the plot
+  const X = v => (W - 60) / 2 + (v - (x0 + x1) / 2) * sx, Y = v => H / 2 - (v - (y0 + y1) / 2) * sy;
+  ctx.strokeStyle = CSS.grid; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(0), 0); ctx.lineTo(X(0), H); ctx.moveTo(0, Y(0)); ctx.lineTo(W, Y(0)); ctx.stroke();
+  mapHit = pts.map((p, i) => [X(p[0]), Y(p[1]), i]);
+  const near = S.lora < nAll() ? nearest(S.lora, ALL()).slice(0, 5) : [];
+  ctx.strokeStyle = CSS.muted; ctx.globalAlpha = 0.5;
+  for (const [j] of near) { ctx.beginPath(); ctx.moveTo(mapHit[S.lora][0], mapHit[S.lora][1]); ctx.lineTo(mapHit[j][0], mapHit[j][1]); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+  for (const [x, y, i] of mapHit) {
+    const g = LORAS[i].group;
+    ctx.fillStyle = gcol(g); drawShape(ctx, SHAPE[g], x, y, g === "yours" ? 6 : 4.5); ctx.fill();
+    ctx.strokeStyle = i === S.lora ? CSS.ink : CSS.panel; ctx.lineWidth = i === S.lora ? 2 : 1; ctx.stroke();
+  }
+  if ($("wLabels").checked) {
+    ctx.font = "10.5px " + getComputedStyle(document.body).fontFamily; ctx.textBaseline = "middle"; ctx.fillStyle = CSS.ink;
+    const taken = [];
+    const order = mapHit.slice().sort((a, b) => (b[2] === S.lora) - (a[2] === S.lora) || (LORAS[b[2]].group === "yours") - (LORAS[a[2]].group === "yours"));
+    for (const [x, y, i] of order) {
+      const t = LORAS[i].id.replace("console-era/", ""), w = ctx.measureText(t).width;
+      const bx = x + 8 + w > W ? x - 8 - w : x + 8, box = [bx, y - 6, bx + w, y + 6];
+      if (taken.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      taken.push(box); ctx.textAlign = "left"; ctx.fillText(t, bx, y);
+    }
+  }
+  const v = mode[0] === "p" ? D.var_prof : D.var_dir, k = mode === "d12" ? 1 : 0;
+  $("wMapNote").textContent = mode[0] === "p"
+    ? `Each LoRA's layer profile (which layers it changes most, whatever its overall size), flattened to its two main components (${pct(v[0], 0)} and ${pct(v[1], 0)} of the variation). Near points change the same places.`
+    : `The whole weight change of each LoRA, scaled to unit length and flattened to components ${k + 1} and ${k + 2} (${pct(v[k], 0)} and ${pct(v[k + 1], 0)} of the variation; most of the rest is each LoRA's own). Near points push the model the same way; each axis is stretched to fill the plot. Lines join the selected LoRA to its five nearest by full cosine.`;
+}
+function drawWay() {
+  const measure = $("wMeasure").value, ls = waySets(), order = rowOrder($("wOrder").value), n = order.length;
+  const f = measure === "cos" ? (i, j) => cosAgg(i, j, ls) : (i, j) => ovAgg(measure, i, j, ls);
+  const M = order.map(i => order.map(j => f(i, j)));
+  const offd = []; M.forEach((r, a) => r.forEach((v, b) => { if (a !== b && !Number.isNaN(v)) offd.push(Math.abs(v)); })); offd.sort((a, b) => a - b);
+  const hi = measure === "cos" ? Math.max(0.2, offd[Math.floor(offd.length * 0.99)] || 1) : Math.max(0.1, offd[Math.floor(offd.length * 0.99)] || 1);
+  const box = $("wMat"), avail = Math.max(300, box.parentElement.clientWidth - 26), lw = 14;
+  const cell = Math.max(4, Math.min(11, Math.floor((avail - lw - 16) / n)));
+  $("wMatTitle").textContent = { cos: "Cosine between weight changes", out: "Output-side subspace overlap", in: "Input-side subspace overlap" }[measure];
+  $("wLegend").innerHTML = measure === "cos" ? rampLegend("−" + fmt(hi, 2), "+" + fmt(hi, 2), "div") : rampLegend("0", fmt(hi, 2) + " or more", "seq");
+  heat(box, {
+    rows: order.map(i => ({ label: LORAS[i].id, group: LORAS[i].group })), cols: order.map(i => ({ label: LORAS[i].id })), cw: cell, ch: cell, labelW: lw, colLabels: false,
+    rowGap: r => $("wOrder").value === "group" && LORAS[order[r]].group !== LORAS[order[r - 1]].group,
+    val: (r, c) => M[r][c], paint: v => measure === "cos" ? div(v / hi) : seq(v / hi),
+    sel: { r: order.indexOf(S.a), c: order.indexOf(S.b) },
+    tip: (r, c) => `<b>${esc(LORAS[order[r]].id)}</b> and <b>${esc(LORAS[order[c]].id)}</b><div class="v">${measure === "cos" ? "cosine " + sgn(M[r][c]) : "overlap " + fmt(M[r][c])}${order[r] >= N0 || order[c] >= N0 ? (measure === "cos" ? " (estimated)" : " (not available for loaded LoRAs)") : ""}</div>`,
+    click: (r, c) => { if (r !== c) { S.a = order[r]; S.b = order[c]; setTab("compare"); } },
+    rowClick: r => openLora(order[r]),
+  });
+  $("wMatNote").textContent = (measure === "in" ? "High everywhere because the published LoRAs share their starting A; see the note above. " : "") + "Rows and columns are the LoRAs in the same order, marked by group; hover a cell for the pair, click it to compare the two.";
+  $("wMapLegend").innerHTML = groupLegend();
+  drawMap();
+  const G = D.group_order, m = D.group_stats.mean;
+  $("wGroups").innerHTML = `<table><thead><tr><th></th>${G.map(g => `<th>${g}</th>`).join("")}</tr></thead><tbody>${G.map((g, a) => `<tr><td><span style="display:inline-flex;gap:5px;align-items:center">${shapeSvg(g)}${g}</span></td>${G.map((_, b) => `<td style="background:${div((m[a][b] || 0) / 0.25)};color:${CSS.ink}">${m[a][b] == null ? "" : sgn(m[a][b])}</td>`).join("")}</tr>`).join("")}</tbody></table><p class="note">Whole-LoRA cosine, averaged over pairs of different LoRAs. The diagonal is the mean inside a group.</p>`;
+}
+$("wMap").addEventListener("mousemove", e => {
+  const b = e.target.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  let best = null, bd = 144;
+  for (const p of mapHit) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; best = p; } }
+  if (best) { const L = LORAS[best[2]]; showTip(`<b>${esc(L.id)}</b> · ${L.group}<div class="v">${L.trigger ? "trigger: " + esc(L.trigger) : "no trigger"}</div><div class="v">relative change ${pct(agg("rel", best[2], ALL()), 2)}</div>`, e.clientX, e.clientY); } else hideTip();
+  e.target.dataset.hit = best ? best[2] : "";
+});
+$("wMap").addEventListener("mouseleave", hideTip);
+$("wMap").addEventListener("click", e => {
+  const b = e.target.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  let best = null, bd = 400;
+  for (const p of mapHit) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; best = p; } }
+  if (best) { if (S.lora === best[2]) openLora(best[2]); else { S.lora = best[2]; $("lSel").value = S.lora; drawMap(); } }
+});
+
+// ---- tab: one LoRA -----------------------------------------------------------------------------------
+function blockTypeGrid(box, title, val, paint, tipf, click, sel) {
+  const d = document.createElement("div"); d.className = "mini";
+  d.innerHTML = `<div class="cap">${title}</div><div class="scroll"></div>`;
+  box.appendChild(d);
+  heat(d.lastChild, {
+    rows: BLOCKS.map(b => ({ label: blockLabel(b) })), cols: TYPE_IDS.map(t => ({ label: t })), cw: 20, ch: 15, labelW: 48, colLabH: 44,
+    rowGap: r => BLOCKS[r].stage !== BLOCKS[r - 1].stage,
+    val: (r, c) => val(layerAt(r, c)), paint, sel,
+    tip: (r, c) => `<b>${blockLabel(BLOCKS[r])}</b> · ${esc(typeLabel(TYPE_IDS[c]))}<div class="v">${tipf(val(layerAt(r, c)))}</div>`,
+    click: click ? (r, c) => click(layerAt(r, c), r, c) : null,
+  });
+}
+const layerAt = (r, c) => D.layers.findIndex(L => L.stage === BLOCKS[r].stage && L.block === BLOCKS[r].block && L.type === TYPE_IDS[c]);
+function textZ(i, which) {   // z-score of each phrase's gain against the control words, for a published LoRA
+  const tl = D.text.layers, P = D.text.phrases.length, g = new Float64Array(P);
+  let cnt = 0;
+  tl.forEach((l, q) => {
+    if (which !== "kv" && D.layers[l].type !== which) return;
+    const row = T.gain.subarray((i * tl.length + q) * P, (i * tl.length + q + 1) * P);
+    if (Number.isNaN(row[0])) return;
+    cnt++; for (let p = 0; p < P; p++) g[p] += row[p] * row[p];
+  });
+  for (let p = 0; p < P; p++) g[p] = Math.sqrt(g[p] / (cnt || 1));
+  const ctrl = Array.from(g).slice(D.text.n_trigger), mu = mean(ctrl), sd = Math.sqrt(mean(ctrl.map(v => (v - mu) ** 2))) || 1;
+  return { z: Array.from(g, v => (v - mu) / sd), g, mu };
+}
+function drawLora() {
+  const i = Math.min(S.lora, nAll() - 1), L = LORAS[i], all = ALL(), isUser = i >= N0;
+  $("lSel").value = i;
+  $("lName").innerHTML = `${shapeSvg(L.group)} ${esc(L.name || L.id)}`;
+  const near = nearest(i, all), tot = agg("rel", i, all);
+  const facts = [["Group", L.group], ["Trigger", L.trigger || (L.slider ? `none; strength runs from ${L.slider[0]} (−) to ${L.slider[1]} (+)` : "none")],
+    ["Rank / alpha", `${L.rank} / ${L.alpha}`], ["Adapted", `${L.modules} linear layers (${L.blocks || "blocks from the file"})`],
+    ["Training", [L.steps ? L.steps.toLocaleString() + " steps" : "", L.lr ? "lr " + L.lr : "", L.sprites ? L.sprites.toLocaleString() + " sprites" : "", L.prior === false ? "no prior preservation" : ""].filter(Boolean).join(", ") || "not recorded"],
+    ["Total change", `${pct(tot, 2)} of the adapted base weights (norm ${fmt(agg("abs", i, all))})`], ["Effective rank", `${fmt(agg("erank", i, all))} of ${L.rank} on average`]];
+  if (L.drift != null) facts.push(["Drift (from its card)", `+${L.drift}% loss on ordinary prompts without the trigger`]);
+  if (L.val_loss != null) facts.push(["Validation loss", String(L.val_loss)]);
+  if (L.repo) facts.push(["Page", `<a href="https://huggingface.co/${esc(L.repo)}">${esc(L.repo)}</a>${L.file ? " · " + esc(L.file) : ""}`]);
+  if (L.desc) facts.push(["Card", esc(L.desc)]);
+  $("lFacts").innerHTML = facts.map(([k, v]) => `<dt>${k}</dt><dd>${k === "Page" || k === "Card" ? v : esc(v)}</dd>`).join("");
+  // findings for this LoRA
+  const pub = [...Array(N0).keys()], rankOf = (v, arr) => arr.filter(x => x > v).length + 1;
+  const stageShare = D.stages.map(st => { let a = 0, b = 0; for (const l of all) { const f = layerVal("fro", i, l); if (!Number.isNaN(f)) { b += f * f; if (D.layers[l].stage === st.id) a += f * f; } } return [st.id, a / b]; });
+  const relType = TYPE_IDS.map(t => [t, agg("rel", i, layersWhere(x => x.type === t))]).filter(x => !Number.isNaN(x[1])).sort((a, b) => b[1] - a[1]);
+  const sameG = near.slice(0, 5).filter(x => LORAS[x[0]].group === L.group).length;
+  $("find-lora").innerHTML = `<h2>${esc(L.id)} at a glance</h2><ul>
+    <li><b>Size:</b> ${pct(tot, 2)} of the base weights, ${isUser ? `which would rank ${rankOf(tot, F.tot)} among the ${N0} published LoRAs` : `rank ${rankOf(tot, F.tot)} of ${N0}`} (median ${pct(F.totMed, 2)}).</li>
+    <li><b>Where:</b> ${stageShare.filter(x => x[1] > 0).map(x => `${x[0]} ${pct(x[1], 0)}`).join(", ")} of the change. Relative to the base, the most-changed layer type is ${esc(typeLabel(relType[0][0]))} (${pct(relType[0][1], 2)}) and the least is ${esc(typeLabel(relType[relType.length - 1][0]))} (${pct(relType[relType.length - 1][1], 2)}).</li>
+    <li><b>Directions:</b> effective rank ${fmt(agg("erank", i, all))} on average (set median ${fmt(F.erMed)}); ${pct(agg("top1", i, all), 0)} of the change sits in each layer's top direction.</li>
+    <li><b>Neighbours:</b> nearest is ${esc(LORAS[near[0][0]].id)} (${sgn(near[0][1])}${isUser ? ", estimated" : ""}); ${L.group === "yours" ? `its five nearest are ${[...new Set(near.slice(0, 5).map(x => LORAS[x[0]].group))].join(", ")}` : `${sameG} of its five nearest are also ${L.group}`}.</li>
+    ${L.text ? `<li><b>Trigger:</b> its cross-attention responds ${fmt(L.text.ratio, 2)}× as strongly to its own ${L.trigger ? "trigger" : "end words"} as to an ordinary word; that ranks ${L.text.best_rank} of ${D.text.phrases.length} phrases.</li>` : ""}</ul>`;
+  // depth profile
+  const prof = j => BLOCKS.map(b => agg("rel", j, layersWhere(x => x.stage === b.stage && x.block === b.block)));
+  const med = idx => BLOCKS.map((b, k) => median(idx.map(j => profCache[j][k])));
+  const profCache = drawLora.cache || (drawLora.cache = pub.map(prof));
+  const series = [{ name: L.id, color: CSS.accent, values: prof(i) }];
+  if (L.group !== "yours") series.push({ name: `median of ${L.group}`, color: gcol(L.group), dash: "5 3", values: med(pub.filter(j => LORAS[j].group === L.group)) });
+  series.push({ name: "median of all", color: CSS.muted, dash: "2 3", values: med(pub) });
+  $("lProfLegend").innerHTML = lineLegend(series); $("lProf").innerHTML = profileChart(series);
+  // minis
+  const box = $("lMinis"); box.innerHTML = "";
+  const relMax = Math.max(...all.map(l => layerVal("fro", i, l) / D.layers[l].base_fro).filter(v => !Number.isNaN(v)));
+  const sel = S.lSel != null ? { r: BLOCKS.findIndex(b => b.stage === D.layers[S.lSel].stage && b.block === D.layers[S.lSel].block), c: TYPE_IDS.indexOf(D.layers[S.lSel].type) } : null;
+  const pick = l => { S.lSel = l; drawLora(); };
+  blockTypeGrid(box, `Relative change (0 to ${pct(relMax, 1)})`, l => layerVal("fro", i, l) / D.layers[l].base_fro, v => seq(v / relMax), v => "relative change " + pct(v, 2), pick, sel);
+  blockTypeGrid(box, "Effective rank (1 to 8 or more)", l => layerVal("erank", i, l), v => seq((v - 1) / 7), v => "effective rank " + fmt(v), pick, sel);
+  if (!isUser) blockTypeGrid(box, "Input side moved off the starting A (0 to 60%)", l => 1 - layerVal("init", i, l), v => seq(v / 0.6), v => pct(v, 0) + " of the top input directions lie outside the starting A", pick, sel);
+  $("lDetail").innerHTML = S.lSel != null ? specPanel(i, [S.lSel], `${L.id} · ${layerLabel(S.lSel)}`) : `<p class="empty">Click a cell above to see its singular values.</p>`;
+  // nearest
+  const stageCos = j => D.stages.map(st => cosAgg(i, j, layersWhere(x => x.stage === st.id)));
+  $("lNear").innerHTML = `<table><thead><tr><th>LoRA</th><th>cosine</th><th></th>${D.stages.map(s => `<th>${s.id}</th>`).join("")}</tr></thead><tbody>${near.slice(0, 8).map(([j, c]) => `<tr class="click" data-j="${j}"><td><span style="display:inline-flex;gap:5px;align-items:center">${shapeSvg(LORAS[j].group)}${esc(LORAS[j].id)}</span></td><td>${sgn(c)}</td><td style="text-align:left;width:70px"><span class="bar${c < 0 ? " negv" : ""}" style="width:${Math.min(64, Math.abs(c) * 80).toFixed(0)}px"></span></td>${stageCos(j).map(v => `<td>${Number.isNaN(v) ? "" : sgn(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  $("lNear").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { S.a = i; S.b = +tr.dataset.j; setTab("compare"); });
+  $("lNearNote").textContent = (isUser ? "Estimated from the stored projections; see Add a LoRA for how close the estimate is. " : "") + `Least alike: ${near.slice(-2).map(x => `${LORAS[x[0]].id} (${sgn(x[1])})`).join(", ")}. Click a row to compare.`;
+  // text
+  if (D.text && !isUser) {
+    const { z, g, mu } = textZ(i, "kv"), own = new Set(L.text ? L.text.own : []);
+    const top = z.map((v, p) => [v, p]).sort((a, b) => b[0] - a[0]).slice(0, 8);
+    $("lText").innerHTML = `<h2>Phrases its text-reading layers respond to</h2><table><thead><tr><th>phrase</th><th>vs ordinary words</th><th></th></tr></thead><tbody>${top.map(([v, p]) => `<tr><td>${own.has(p) ? "<b>" : ""}${esc(D.text.phrases[p])}${own.has(p) ? "</b> (its own)" : p < D.text.n_trigger ? " (another LoRA's)" : ""}</td><td>${fmt(g[p] / mu, 3)}×</td><td style="text-align:left;width:90px"><span class="bar" style="width:${Math.min(84, 84 * v / (top[0][0] || 1)).toFixed(0)}px"></span></td></tr>`).join("")}</tbody></table><p class="note">How much this LoRA changes the output of the cross-attention key and value layers for each phrase, next to the average ordinary word. Encoder: Prism 60M stand-in.</p>`;
+  } else $("lText").innerHTML = `<h2>Phrases its text-reading layers respond to</h2><p class="empty">${isUser ? "The text view is built offline and is not available for loaded LoRAs." : "Not built."}</p>`;
+}
+function openLora(i) { S.lora = i; S.lSel = null; setTab("lora"); }
+
+// ---- tab: compare ------------------------------------------------------------------------------------
+function drawCompare() {
+  const a = Math.min(S.a, nAll() - 1), b = Math.min(S.b, nAll() - 1), A = LORAS[a], B = LORAS[b], all = ALL(), est = a >= N0 || b >= N0;
+  $("cA").value = a; $("cB").value = b;
+  const c = cosAgg(a, b, all), oo = ovAgg("out", a, b, all), oi = ovAgg("in", a, b, all);
+  const pc = F.pairs.filter(p => p[0] > c).length, layerCos = all.map(l => cosLayer(l, a, b)).filter(v => !Number.isNaN(v));
+  const best = all.filter(l => has(a, l) && has(b, l)).sort((x, y) => cosLayer(y, a, b) - cosLayer(x, a, b));
+  $("find-compare").innerHTML = a === b ? `<h2>Pick two different LoRAs</h2>` : `<h2>${esc(A.id)} and ${esc(B.id)}</h2><ul>
+    <li><b>Overall cosine ${sgn(c)}</b>${est ? " (estimated from stored projections)" : ""}: ${c > 0.3 ? "strongly aligned" : c > 0.1 ? "clearly aligned" : c > 0.03 ? "weakly aligned" : c > -0.03 ? "unrelated" : "opposed"}. ${est ? "" : `${pc} of the ${F.pairs.length} published pairs are closer.`} The set's mean is ${sgn(F.cosMean)}.</li>
+    <li><b>Size:</b> ${esc(A.id)} changes the weights by ${pct(agg("rel", a, all), 2)}, ${esc(B.id)} by ${pct(agg("rel", b, all), 2)}.</li>
+    ${best.length ? `<li><b>Most alike in</b> ${esc(layerLabel(best[0]))} (${sgn(cosLayer(best[0], a, b))}); least in ${esc(layerLabel(best[best.length - 1]))} (${sgn(cosLayer(best[best.length - 1], a, b))}). ${layerCos.filter(v => v > 0).length} of ${layerCos.length} shared layers have a positive cosine.</li>` : ""}
+    ${est ? "<li>Single-layer values for a loaded LoRA are rough (see Add a LoRA); trust the stage and whole-LoRA numbers more.</li>" : `<li><b>Subspaces:</b> the top-4 output directions overlap ${fmt(oo, 2)} on average (unrelated: ${fmt(D.top_k / 384, 2)}; set mean ${fmt(F.ovOut, 2)}). Input side ${fmt(oi, 2)} (set mean ${fmt(F.ovIn, 2)}, high for all pairs because of the shared start).</li>`}</ul>`;
+  const box = $("cMinis"); box.innerHTML = "";
+  blockTypeGrid(box, "Cosine per layer (−0.5 to +0.5)", l => cosLayer(l, a, b), v => div(v / 0.5), v => "cosine " + sgn(v));
+  if (!est) blockTypeGrid(box, "Output-side overlap (0 to 0.5)", l => ovLayer("out", l, a, b), v => seq(v / 0.5), v => "overlap " + fmt(v));
+  blockTypeGrid(box, `Which is larger (${A.id} orange, ${B.id} blue; 4× at full colour)`, l => Math.log2(layerVal("fro", a, l) / layerVal("fro", b, l)), v => div(v / 2), v => Number.isNaN(v) ? "not adapted by both" : `${A.id} is ${fmt(2 ** v, 3)}× the size of ${B.id} here`);
+  $("cNote").textContent = "Rows are blocks in forward order, columns are layer types. Blank cells are layers one of the two does not adapt.";
+  const rowsT = [["all layers", all], ...D.stages.map(s => [s.label, layersWhere(x => x.stage === s.id)]), ...TYPE_IDS.map(t => [typeLabel(t), layersWhere(x => x.type === t)])];
+  $("cTable").innerHTML = `<table><thead><tr><th>layers</th><th>cosine</th><th></th><th>${esc(A.id)}</th><th>${esc(B.id)}</th>${est ? "" : "<th>out overlap</th>"}</tr></thead><tbody>${rowsT.map(([n, ls]) => { const v = cosAgg(a, b, ls); return `<tr><td>${esc(n)}</td><td>${sgn(v)}</td><td style="text-align:left;width:66px"><span class="bar${v < 0 ? " negv" : ""}" style="width:${Math.min(60, Math.abs(v) * 80 || 0).toFixed(0)}px"></span></td><td>${pct(agg("rel", a, ls), 2)}</td><td>${pct(agg("rel", b, ls), 2)}</td>${est ? "" : `<td>${fmt(ovAgg("out", a, b, ls), 2)}</td>`}</tr>`; }).join("")}</tbody></table>`;
+  const prof = j => BLOCKS.map(bk => agg("rel", j, layersWhere(x => x.stage === bk.stage && x.block === bk.block)));
+  const series = [{ name: A.id, color: CSS.pos, values: prof(a) }, { name: B.id, color: CSS.neg, values: prof(b) }];
+  $("cProfLegend").innerHTML = lineLegend(series); $("cProf").innerHTML = profileChart(series);
+}
+
+// ---- tab: text ---------------------------------------------------------------------------------------
+function drawText() {
+  if (!D.text) return;
+  const which = $("tLayers").value, mode = $("tCols").value, P = D.text.phrases, nt = D.text.n_trigger;
+  const rows = rowOrder("group").filter(i => i < N0);
+  const ownerOf = new Map(); rows.forEach(i => (LORAS[i].text ? LORAS[i].text.own : []).forEach(p => { if (!ownerOf.has(p)) ownerOf.set(p, i); }));
+  let cols = P.map((_, p) => p).filter(p => mode === "all" || (mode === "trig") === (p < nt));
+  cols.sort((x, y) => (x < nt ? rows.indexOf(ownerOf.get(x)) : 1e6 + x) - (y < nt ? rows.indexOf(ownerOf.get(y)) : 1e6 + y) || x - y);
+  const Z = rows.map(i => textZ(i, which).z);
+  heat($("tHeat"), {
+    rows: rows.map(i => ({ label: LORAS[i].id, group: LORAS[i].group })), cols: cols.map(p => ({ label: P[p].length > 18 ? P[p].slice(0, 17) + "…" : P[p] })), cw: 11, ch: 12, colLabH: 110,
+    rowGap: r => LORAS[rows[r]].group !== LORAS[rows[r - 1]].group,
+    val: (r, c) => Z[r][cols[c]], paint: v => div(v / 8),
+    tip: (r, c) => `<b>${esc(LORAS[rows[r]].id)}</b> reading “${esc(P[cols[c]])}”<div class="v">${fmt(Z[r][cols[c]], 2)} standard deviations above its response to ordinary words</div>${(LORAS[rows[r]].text ? LORAS[rows[r]].text.own : []).includes(cols[c]) ? '<div class="v">its own trigger</div>' : ""}`,
+    rowClick: r => openLora(rows[r]),
+  });
+  $("tLegend").innerHTML = rampLegend("−8 sd", "+8 sd or more", "div", `<span class="row">response to the phrase, against the same LoRA's response to ${P.length - nt} ordinary words</span>`);
+  $("tNote").textContent = "Rows are LoRAs, columns are phrases in the same order as the LoRAs that own them, so a LoRA tuned to its own trigger shows as a warm diagonal. Sliders use the words for their two ends. Tool LoRAs with no stored trigger have no column.";
+}
+
+// ---- tab: add ----------------------------------------------------------------------------------------
+function setStatus(msg, err) { const s = $("aStatus"); s.textContent = msg; s.classList.toggle("err", !!err); }
+function addLora(buffer, info) {
+  const t0 = performance.now();
+  const parsed = LoraLib.parseSafetensors(buffer);
+  const res = LoraLib.analyse(parsed, D.layers, D.sketch.size);
+  const u = { fro: new Float32Array(NL).fill(NaN), s1: new Float32Array(NL).fill(NaN), erank: new Float32Array(NL).fill(NaN), r90: new Float32Array(NL).fill(NaN), top1: new Float32Array(NL).fill(NaN), spec: [], sketch: [] };
+  res.layers.forEach((r, l) => { if (r) { u.fro[l] = r.fro; u.s1[l] = r.s1; u.erank[l] = r.erank; u.r90[l] = r.r90; u.top1[l] = r.top1; } u.spec[l] = r ? r.spec : new Float32Array(1); u.sketch[l] = r ? r.sketch : new Float32Array(K2()); });
+  const m = parsed.meta, base = (info.file || "lora").replace(/\.bf16(?=\.safetensors$)/, "").replace(/\.safetensors$/, "").split("/").pop();
+  let id = "yours: " + base, k = 2; while (LORAS.some(L => L.id === id)) id = `yours: ${base} (${k++})`;
+  const idx = nAll();
+  USER.push(u);
+  LORAS.push({ id, name: (m["modelspec.title"] || base) + " (loaded)", group: "yours", repo: info.repo || "", file: info.file || "", trigger: m.trigger || m["modelspec.trigger_phrase"] || "",
+    rank: res.rank, alpha: res.alpha, blocks: m.blocks || "", modules: res.modules, steps: m.train_steps ? +m.train_steps : null, lr: m.ss_learning_rate ? +m.ss_learning_rate : null,
+    sprites: m.train_sprites ? +m.train_sprites : null, val_loss: m.val_loss ? +m.val_loss : null, desc: m["modelspec.description"] || "", drift: null,
+    slider: m.slider === "true" ? [m.slider_minus || "", m.slider_plus || ""] : undefined });
+  // place it on both maps: a linear out-of-sample projection onto the published axes
+  const all = ALL(), c = new Float64Array(N0);
+  for (let j = 0; j < N0; j++) c[j] = cosAgg(idx, j, all);
+  const cm = mean(c);
+  u.pcDir = D.lam_dir.map((lam, q) => { let s = 0; for (let j = 0; j < N0; j++) s += T.pc_dir[j * 6 + q] * (c[j] - cm - T.gram_row_mean[j] + D.gram_mean); return s / lam; });
+  const p = all.map(l => Math.log(u.fro[l] / D.layers[l].base_fro)), pm = mean(p);
+  u.pcProf = [0, 1, 2, 3, 4, 5].map(q => { let s = 0; for (const l of all) s += ((Number.isNaN(p[l]) ? 0 : p[l] - pm) - T.prof_mean[l]) * T.prof_load[l * 6 + q]; return s; });
+  const ms = performance.now() - t0, near = nearest(idx, all).slice(0, 5);
+  fillSelects();
+  setStatus(`${id}: ${(buffer.byteLength / 1e6).toFixed(2)} MB${info.fetchMs ? ` fetched in ${(info.fetchMs / 1000).toFixed(1)} s` : ""}, analysed in ${ms.toFixed(0)} ms.\nrank ${res.rank}, alpha ${res.alpha}, ${res.modules} adapted layers${res.unknown.length ? `, ${res.unknown.length} not in the atlas layer list (ignored)` : ""}; total change ${pct(agg("rel", idx, all), 2)}.\nnearest (estimated): ${near.map(x => `${LORAS[x[0]].id} ${sgn(x[1])}`).join(", ")}`);
+  $("aList").innerHTML = `<table><thead><tr><th>LoRA</th><th>change</th><th>eff. rank</th><th>nearest (estimated)</th></tr></thead><tbody>${USER.map((_, q) => { const i = N0 + q, n = nearest(i, all)[0]; return `<tr class="click" data-i="${i}"><td>${esc(LORAS[i].id)}</td><td>${pct(agg("rel", i, all), 2)}</td><td>${fmt(agg("erank", i, all))}</td><td>${esc(LORAS[n[0]].id)} ${sgn(n[1])}</td></tr>`; }).join("")}</tbody></table><p class="note">Click a row to open its page. Loaded LoRAs also appear as the top rows of the heatmap, in the similarity matrix, on the map and in Compare. They last until you reload the page.</p>`;
+  $("aList").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openLora(+tr.dataset.i));
+  S.lora = idx;
+  return idx;
+}
+async function fetchLora(repo, rev, file) {
+  const url = `https://huggingface.co/${repo}/resolve/${encodeURIComponent(rev)}/${file.split("/").map(encodeURIComponent).join("/")}`;
+  setStatus(`Fetching ${repo}/${file} …`);
+  const t0 = performance.now(), r = await fetch(url);
+  if (!r.ok) throw new Error(`could not fetch ${file} (HTTP ${r.status}); the repo must be public`);
+  const buf = await r.arrayBuffer();
+  return addLora(buf, { repo, file, fetchMs: performance.now() - t0 });
+}
+async function loadRef() {
+  const ref = LoraLib.parseHfRef($("aRef").value || $("aRef").placeholder);
+  $("aChoices").innerHTML = "";
+  try {
+    if (!ref) throw new Error("enter a repo like owner/name, or a huggingface.co link to a .safetensors file");
+    if (ref.file) { await fetchLora(ref.repo, ref.rev, ref.file); return; }
+    setStatus(`Listing ${ref.repo} …`);
+    const r = await fetch(`https://huggingface.co/api/models/${ref.repo}`);
+    if (!r.ok) throw new Error(`could not list ${ref.repo} (HTTP ${r.status}); the repo must be public`);
+    const files = ((await r.json()).siblings || []).map(s => s.rfilename).filter(f => f.endsWith(".safetensors") && !f.includes("/"));
+    const stems = [...new Set(files.map(f => f.replace(/(\.bf16)?\.safetensors$/, "")))];
+    if (!stems.length) throw new Error(`${ref.repo} has no .safetensors file at its top level`);
+    const pick = s => files.includes(s + ".bf16.safetensors") ? s + ".bf16.safetensors" : s + ".safetensors";   // the half-size file gives the same numbers to 3 digits
+    if (stems.length === 1) { await fetchLora(ref.repo, ref.rev, pick(stems[0])); return; }
+    setStatus(`${ref.repo} holds ${stems.length} LoRAs; pick one.`);
+    $("aChoices").innerHTML = `<div class="seg">${stems.map(s => `<button data-f="${esc(pick(s))}">${esc(s)}</button>`).join("")}</div>`;
+    $("aChoices").querySelectorAll("button").forEach(b => b.onclick = () => fetchLora(ref.repo, ref.rev, b.dataset.f).catch(e => setStatus(e.message, true)));
+  } catch (e) { setStatus(e.message, true); }
+}
+function loadFile(file) {
+  if (!file) return;
+  setStatus(`Reading ${file.name} …`);
+  file.arrayBuffer().then(buf => addLora(buf, { file: file.name })).catch(e => setStatus(e.message, true));
+}
+$("aLoad").onclick = loadRef;
+$("aRef").addEventListener("keydown", e => { if (e.key === "Enter") loadRef(); });
+$("aFile").onchange = e => loadFile(e.target.files[0]);
+const drop = $("aDrop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => loadFile(e.dataTransfer.files[0]));
+
+// ---- shell -------------------------------------------------------------------------------------------
+function fillSelects() {
+  const order = rowOrder("group");
+  const opts = () => { let h = "", g = null; for (const i of order) { if (LORAS[i].group !== g) { if (g) h += "</optgroup>"; g = LORAS[i].group; h += `<optgroup label="${g}">`; } h += `<option value="${i}">${esc(LORAS[i].id)}</option>`; } return h + "</optgroup>"; };
+  for (const id of ["lSel", "cA", "cB"]) $(id).innerHTML = opts();
+  $("lSel").value = S.lora; $("cA").value = S.a; $("cB").value = S.b;
+}
+const DRAW = { where: () => { findWhere(); drawWhere(); }, way: () => { findWay(); drawWay(); }, lora: drawLora, compare: drawCompare, text: () => { findText(); drawText(); }, add: findAdd };
+function setTab(tab, push = true) {
+  if (!DRAW[tab]) tab = "where";
+  S.tab = tab;
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "tab-" + tab);
+  if (push) history.replaceState(null, "", "#" + tab + (tab === "lora" && S.lora < N0 ? "=" + LORAS[S.lora].id : tab === "compare" && S.a < N0 && S.b < N0 ? "=" + LORAS[S.a].id + "," + LORAS[S.b].id : ""));
+  hideTip();
+  DRAW[tab]();
+}
+const redraw = () => { readCss(); if (D) DRAW[S.tab](); };
+function readHash() {
+  const [tab, arg] = decodeURIComponent(location.hash.slice(1)).split("=");
+  const find = id => LORAS.findIndex(L => L.id === id);
+  if (tab === "lora" && arg && find(arg) >= 0) S.lora = find(arg);
+  if (tab === "compare" && arg) { const [x, y] = arg.split(",").map(find); if (x >= 0 && y >= 0) { S.a = x; S.b = y; } }
+  return tab || "where";
+}
+async function boot() {
+  readCss();
+  const [d, bin] = await Promise.all([fetch("data.json").then(r => { if (!r.ok) throw new Error("data.json: HTTP " + r.status); return r.json(); }),
+                                      fetch("tensors.bin").then(r => { if (!r.ok) throw new Error("tensors.bin: HTTP " + r.status); return r.arrayBuffer(); })]);
+  D = d; T = {};
+  const TA = { float32: Float32Array, int16: Int16Array, uint8: Uint8Array, int8: Int8Array };
+  for (const [k, t] of Object.entries(D.tensors)) T[k] = new TA[t.dtype](bin, t.offset, t.shape.reduce((a, b) => a * b, 1));
+  LORAS = D.loras.slice(); N0 = LORAS.length; NL = D.layers.length;
+  STAGE_IDS = D.stages.map(s => s.id); TYPE_IDS = D.types.map(t => t.id).filter(t => D.layers.some(L => L.type === t));
+  BLOCKS = []; D.layers.forEach(L => { if (!BLOCKS.some(b => b.stage === L.stage && b.block === L.block)) BLOCKS.push({ stage: L.stage, block: L.block }); });
+  computeFindings();
+  $("lede").textContent = `What each of the ${N0} published LoRAs for Solstice 62M changes in the model: where the weight change sits, how big it is next to the base weights, how many directions it uses, and which LoRAs point the same way. Computed from the LoRA factors against the ${D.base.release} teacher; load your own LoRA under Add a LoRA.`;
+  $("hCols").innerHTML = [["block", `Blocks (${BLOCKS.length})`], ["type", `Layer types (${TYPE_IDS.length})`], ["layer", `Every layer (${NL})`]].map(([v, n]) => `<button data-v="${v}" aria-pressed="${v === S.hCols}">${n}</button>`).join("");
+  $("hCols").querySelectorAll("button").forEach(b => b.onclick = () => { S.hCols = b.dataset.v; $("hCols").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); drawWhere(); });
+  $("wLayers").innerHTML = `<option value="all">All layers</option><optgroup label="Stage">${D.stages.map(s => `<option value="s:${s.id}">${esc(s.label)}</option>`).join("")}</optgroup><optgroup label="Layer type">${TYPE_IDS.map(t => `<option value="t:${t}">${esc(typeLabel(t))}</option>`).join("")}</optgroup>`;
+  $("footBuild").innerHTML = `Built ${esc(D.built)} from ${N0} adapters in the public <a href="https://huggingface.co/ThalisAI">ThalisAI</a> repos, against <code>${esc(D.base.file)}</code> of <a href="https://huggingface.co/${esc(D.base.repo)}">${esc(D.base.repo)}</a>. ${D.text ? "Text encoder for the trigger view: " + esc(D.text.encoder) + "." : ""}`;
+  for (const id of ["hMetric", "hSort", "hRowNorm"]) $(id).onchange = drawWhere;
+  for (const id of ["wMeasure", "wLayers", "wOrder"]) $(id).onchange = drawWay;
+  $("wAxes").onchange = drawMap; $("wLabels").onchange = drawMap;
+  $("lSel").onchange = e => { S.lora = +e.target.value; S.lSel = null; setTab("lora"); };
+  $("lToCompare").onclick = () => { S.a = S.lora; S.b = nearest(S.lora, ALL())[0][0]; setTab("compare"); };
+  $("cA").onchange = e => { S.a = +e.target.value; setTab("compare"); };
+  $("cB").onchange = e => { S.b = +e.target.value; setTab("compare"); };
+  $("cSwap").onclick = () => { [S.a, S.b] = [S.b, S.a]; setTab("compare"); };
+  $("tLayers").onchange = drawText; $("tCols").onchange = drawText;
+  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  fillSelects();
+  const first = readHash();
+  fillSelects();
+  $("boot").hidden = true; $("main").hidden = false;
+  setTab(first, false);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(redraw, 150); });
+  addEventListener("hashchange", () => setTab(readHash(), false));
+  window.atlasReady = true;
+}
+boot().catch(e => { $("boot").textContent = "Could not load the atlas data: " + e.message + ". Open this page through a web server, not from a file."; $("boot").classList.add("err"); });
+</script>
+</body>
+</html>

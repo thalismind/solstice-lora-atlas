@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""Build the data for the Solstice LoRA Atlas.
+
+    python build.py --cache <big cache dir> [--clones <dir of local repo clones>] [--teacher teacher.safetensors]
+                    [--prism <repo id or folder>] [--no-text] [--out .]
+
+Reads every public ThalisAI/solstice-*-lora and solstice-*-slider repo, takes each fp32 adapter at the repo root and
+compares its weight change with the d62-1211 teacher of Solstice 62M. Writes data.json and tensors.bin next to
+index.html. Needs torch, numpy, scipy, safetensors and huggingface_hub (and transformers for the text part).
+All downloads are public; no token is read.
+
+The weight change of one adapted linear is dW = (alpha / rank) * B @ A, with A [rank, in] and B [out, rank]. It is
+never built at full size: QR of B and of A^T gives dW = Qb (s Rb Ra^T) Qa^T, and the SVD of the small rank x rank
+middle gives the singular values and both sets of singular vectors.
+"""
+import argparse
+import hashlib
+import json
+import re
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from huggingface_hub import HfApi, hf_hub_download
+from safetensors import safe_open
+from safetensors.torch import load_file
+from scipy.cluster.hierarchy import leaves_list, linkage
+from scipy.spatial.distance import squareform
+
+ORG = "ThalisAI"
+BASE_REPO, BASE_FILE = "ThalisAI/solstice-62m-pixel-art", "pytorch/d62-1211/teacher.safetensors"
+PRISM_REPO = "ThalisAI/solstice-prism-60m-t5gemma2b"
+TEMPLATE = "pixel art, 32px, {caption}"
+TOP_K = 4   # singular subspace size for the overlap measures
+SKETCH = 16  # each layer's change is stored as a SKETCH x SKETCH random projection, for in-browser comparison
+
+# Groups follow the Solstice collection. A repo that is not listed falls back to its card tags.
+GROUPS = {
+    "tools": ["doodle", "portrait", "tileset"],
+    "holiday": ["snow-globe", "ugly-sweater", "gift-wrapped", "festive-lights", "witch-hat", "easter-egg",
+                "carved-pumpkin", "summer-beach", "sugar-skull", "birthday-party", "lunar-new-year", "snowy-landscape"],
+    "styles": ["console-era", "rarity", "gold", "ice", "alien-vines", "black-and-white", "cyberpunk", "film",
+               "flat-shade", "gradients", "outline", "postage-stamp", "spectral", "square-frame", "stained-glass",
+               "neon-sign", "van-gogh", "crime-poster", "art-nouveau", "tarot", "watercolour", "white-outline"],
+    "characters": ["2b", "ada-wong", "aerith", "batman", "chun-li", "cloud", "eve", "frozen", "harley-quinn", "joker",
+                   "kerrigan", "lara", "lola", "lucy", "pokemon", "poison-ivy", "pooh", "popeye", "samus",
+                   "scooby-doo", "tifa", "yor-forger"],
+}
+GROUP_ORDER = ["styles", "holiday", "characters", "sliders", "tools"]
+
+# Stacks in forward order, with the text projection each one's cross-attention reads (model.py).
+STAGES = [
+    ("outer_encoder", "enc", "16x16 encoder", "text_proj_outer"),
+    ("bottleneck", "core", "8x8 core (runs 3 times)", "text_proj_inner"),
+    ("outer_decoder", "dec", "16x16 decoder (runs twice)", "text_proj_outer"),
+    ("pix_blocks", "pix", "32x32 pixel blocks", "text_proj_pix"),
+]
+# module suffix -> [(type id, row slice as thirds or None)]
+TYPES = {
+    "self_attn.qkv": [("sa.q", 0), ("sa.k", 1), ("sa.v", 2)],
+    "self_attn.proj": [("sa.o", None)],
+    "cross_attn.q": [("ca.q", None)],
+    "cross_attn.k": [("ca.k", None)],
+    "cross_attn.v": [("ca.v", None)],
+    "cross_attn.proj": [("ca.o", None)],
+    "mlp.w12": [("mlp.in", None)],
+    "mlp.w3": [("mlp.out", None)],
+}
+TYPE_ORDER = ["sa.q", "sa.k", "sa.v", "sa.o", "ca.q", "ca.k", "ca.v", "ca.o", "mlp.in", "mlp.out"]
+TYPE_LABEL = {
+    "sa.q": "self-attn query", "sa.k": "self-attn key", "sa.v": "self-attn value", "sa.o": "self-attn out",
+    "ca.q": "cross-attn query", "ca.k": "cross-attn key (reads text)", "ca.v": "cross-attn value (reads text)",
+    "ca.o": "cross-attn out", "mlp.in": "MLP in", "mlp.out": "MLP out",
+}
+CONTROLS = [
+    "knight", "wizard", "woman", "man", "robot", "skeleton", "dragon", "cat", "dog", "bird", "fish", "slime", "ghost",
+    "sword", "shield", "potion", "apple", "mushroom", "flower", "tree", "house", "castle", "car", "treasure chest",
+    "gold coin", "red", "blue", "green", "yellow", "purple", "black", "white", "small", "large", "cute", "scary",
+    "facing left", "facing right", "front view", "side view", "night", "snow", "fire", "water", "wooden", "metal",
+    "glowing", "old", "happy", "angry",
+]
+META_KEEP = ["trigger", "rank", "alpha", "trained_rank", "blocks", "layers", "train_steps", "train_sprites", "val_loss",
+             "prior_preservation", "slider", "slider_plus", "slider_minus", "slider_range", "ss_learning_rate",
+             "modelspec.title", "modelspec.description", "modelspec.date", "modelspec.usage_hint", "caption"]
+DRIFT_RE = re.compile(r"drift on other prompts\.\*\*.{0,160}?loss(?: on 256 held-out ordinary sprites)? by \**([\d.]+)\s*%",
+                      re.S)
+
+
+# ---- the sketch: a seeded random projection, written the same way in lora.js -----------------------------
+def fnv1a32(text):
+    h = 0x811C9DC5
+    for byte in text.encode():
+        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def mulberry32(seed, count):
+    """The first `count` outputs of mulberry32(seed) as uint32. Its state is a counter, so this is vectorised."""
+    M = np.uint64(0xFFFFFFFF)
+    a = (np.uint64(seed) + np.arange(1, count + 1, dtype=np.uint64) * np.uint64(0x6D2B79F5)) & M
+    t = ((a ^ (a >> np.uint64(15))) * (a | np.uint64(1))) & M
+    t = t ^ ((t + (((t ^ (t >> np.uint64(7))) * (t | np.uint64(61))) & M)) & M)
+    return t ^ (t >> np.uint64(14))
+
+
+def projection(seed_text, rows, cols):
+    """[rows, cols] float32 with unit-variance entries: (sum of four uniforms - 2) * sqrt(3), row-major. Every step
+    is exact in float64 except the last product, so Python and JavaScript give the same float32 values."""
+    u = mulberry32(fnv1a32(seed_text), rows * cols * 4).astype(np.float64).reshape(-1, 4).sum(1)
+    return ((u / 4294967296.0 - 2.0) * np.sqrt(3.0)).astype(np.float32).reshape(rows, cols)
+
+
+def layer_projections(layer):
+    key = f"{layer['module']}|{layer['type']}"
+    return (torch.from_numpy(projection(key + "|out", SKETCH, layer["out"])),
+            torch.from_numpy(projection(key + "|in", SKETCH, layer["in"])))
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def is_lfs_pointer(path):
+    return path.stat().st_size < 1024 and path.read_bytes().startswith(b"version https://git-lfs")
+
+
+def find_adapters(api, cache, clones):
+    """[(repo name, file name, local path, card text)] for every public adapter, weights checked by sha256."""
+    repos = sorted(m.id.split("/")[1] for m in api.list_models(author=ORG, limit=1000)
+                   if re.fullmatch(r"solstice-.+-(lora|slider)", m.id.split("/")[1]))
+    found = []
+    for repo in repos:
+        info = api.model_info(f"{ORG}/{repo}", files_metadata=True)
+        files = [s for s in info.siblings if "/" not in s.rfilename and s.rfilename.endswith(".safetensors")
+                 and ".bf16." not in s.rfilename]
+        card = Path(hf_hub_download(f"{ORG}/{repo}", "README.md", cache_dir=cache, token=False)).read_text()
+        for s in sorted(files, key=lambda s: s.rfilename):
+            want = (s.lfs or {}).get("sha256") if isinstance(s.lfs, dict) else getattr(s.lfs, "sha256", None)
+            local = clones / repo / s.rfilename if clones else None
+            if local and local.is_file() and not is_lfs_pointer(local) and want and sha256(local) == want:
+                path, src = local, "clone"
+            else:
+                path, src = Path(hf_hub_download(f"{ORG}/{repo}", s.rfilename, cache_dir=cache, token=False)), "hub"
+            print(f"  {repo}/{s.rfilename}: {src}", flush=True)
+            found.append((repo, s.rfilename, path, card))
+    return found
+
+
+def group_of(repo, card):
+    short = re.sub(r"^solstice-|-(lora|slider)$", "", repo)
+    if repo.endswith("-slider"):
+        return "sliders"
+    for g, names in GROUPS.items():
+        if short in names:
+            return g
+    head = card.split("---")[1] if card.startswith("---") else ""
+    tags = set(re.findall(r"^\s*-\s*(.+?)\s*$", head, re.M))
+    for tag, g in (("character", "characters"), ("holiday", "holiday"), ("slider", "sliders"), ("tool", "tools")):
+        if tag in tags:
+            return g
+    return "styles"
+
+
+def factor(a, b, scale):
+    """Thin SVD of scale * b @ a from the factors: U [out, r], S [r], V [in, r]."""
+    qb, rb = torch.linalg.qr(b)
+    qa, ra = torch.linalg.qr(a.T)
+    u, s, vh = torch.linalg.svd(scale * rb @ ra.T)
+    return qb @ u, s, qa @ vh.T
+
+
+def spectrum_stats(s):
+    e = s.double() ** 2
+    tot = float(e.sum())
+    if tot <= 0:
+        return 0.0, 0, 0.0
+    p = (e / tot).clamp(min=1e-30)
+    erank = float(torch.exp(-(p * p.log()).sum()))
+    r90 = int((torch.cumsum(e, 0) / tot < 0.9).sum()) + 1
+    return erank, r90, float(e[0] / tot)
+
+
+def r4(x):
+    return float(f"{float(x):.4g}")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--cache", required=True, help="folder for downloads (several hundred MB)")
+    p.add_argument("--clones", help="folder holding local clones named like the repos; used when the sha256 matches")
+    p.add_argument("--teacher", help="local d62-1211 teacher.safetensors (default: download)")
+    p.add_argument("--prism", default=PRISM_REPO, help="Prism encoder repo id or folder for the text part")
+    p.add_argument("--no-text", action="store_true")
+    p.add_argument("--out", default=str(Path(__file__).parent))
+    a = p.parse_args()
+    cache, out = Path(a.cache), Path(a.out)
+    cache.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(0)
+    torch.set_grad_enabled(False)
+    api = HfApi(token=False)
+    t0 = time.time()
+
+    print("adapters:", flush=True)
+    adapters = find_adapters(api, cache, Path(a.clones) if a.clones else None)
+    teacher = a.teacher or hf_hub_download(BASE_REPO, BASE_FILE, cache_dir=cache, token=False)
+    base = {k: v.float() for k, v in load_file(str(teacher)).items()}
+
+    # ---- adapters: metadata and factors --------------------------------------------------------------
+    loras, raw = [], []
+    for repo, fname, path, card in adapters:
+        with safe_open(str(path), "pt") as f:
+            meta = f.metadata() or {}
+            tensors = {k: f.get_tensor(k).float() for k in f.keys()}
+        modules = sorted({k.rsplit(".", 1)[0] for k in tensors})
+        ranks = sorted({tensors[m + ".A"].shape[0] for m in modules})
+        rank_meta, alpha = float(meta.get("rank", 16)), float(meta.get("alpha", 16))
+        stem = fname[:-len(".safetensors")]
+        multi = sum(r == repo for r, *_ in adapters) > 1
+        short = re.sub(r"^solstice-|-(lora|slider)$", "", repo)
+        drift = DRIFT_RE.search(card)
+        steps = meta.get("train_steps")
+        lo = {
+            "id": f"{short}/{stem}" if multi else short,
+            "name": re.sub(r"^Solstice 62M | \(d62-1211\)$", "", meta.get("modelspec.title", stem)),
+            "repo": f"{ORG}/{repo}", "file": fname, "group": group_of(repo, card),
+            "trigger": meta.get("trigger", ""), "rank": ranks[0] if len(ranks) == 1 else ranks,
+            "alpha": alpha, "scale": alpha / rank_meta, "blocks": meta.get("blocks", ""),
+            "steps": int(steps) if steps else None,
+            "lr": float(meta["ss_learning_rate"]) if meta.get("ss_learning_rate") else None,
+            "sprites": int(meta["train_sprites"]) if meta.get("train_sprites") else None,
+            "val_loss": float(meta["val_loss"]) if meta.get("val_loss") else None,
+            "prior": meta.get("prior_preservation") == "true",
+            "date": meta.get("modelspec.date"), "desc": meta.get("modelspec.description", ""),
+            "drift": float(drift.group(1)) if drift else None,
+            "modules": len(modules),
+        }
+        if meta.get("slider") == "true":
+            lo["slider"] = [meta.get("slider_minus", ""), meta.get("slider_plus", "")]
+        loras.append(lo)
+        raw.append((tensors, alpha / rank_meta, set(modules)))
+    order = sorted(range(len(loras)), key=lambda i: (GROUP_ORDER.index(loras[i]["group"]), loras[i]["id"]))
+    loras, raw = [loras[i] for i in order], [raw[i] for i in order]
+    n = len(loras)
+    rmax = max(t[k].shape[0] for t, _, _ in raw for k in t if k.endswith(".A"))
+    print(f"{n} adapters, max rank {rmax}", flush=True)
+
+    # ---- layers ----------------------------------------------------------------------------------
+    all_modules = set().union(*(m for _, _, m in raw))
+    layers = []
+    for stack, sid, _, _ in STAGES:
+        blocks = sorted({int(m.split(".")[1]) for m in all_modules if m.split(".")[0] == stack})
+        for b in blocks:
+            for suffix, parts in TYPES.items():
+                mod = f"{stack}.{b}.{suffix}"
+                if mod not in all_modules:
+                    continue
+                w = base[mod + ".weight"]
+                for tid, third in parts:
+                    rows = slice(None) if third is None else slice(third * w.shape[0] // 3, (third + 1) * w.shape[0] // 3)
+                    wb = w[rows]
+                    layers.append({"module": mod, "stage": sid, "block": b, "type": tid, "rows": rows,
+                                   "out": wb.shape[0], "in": wb.shape[1], "base_fro": float(wb.norm()),
+                                   "base_s1": float(torch.linalg.matrix_norm(wb, 2))})
+    unknown = [m for m in all_modules if not any(l["module"] == m for l in layers)]
+    if unknown:
+        print(f"WARNING: {len(unknown)} adapted modules are not attention or MLP linears and are left out: {unknown[:5]}")
+    nl = len(layers)
+    print(f"{nl} layers", flush=True)
+
+    # ---- per-layer analysis ----------------------------------------------------------------------
+    fro = np.full((n, nl), np.nan, np.float32)
+    s1 = np.full((n, nl), np.nan, np.float32)
+    erank = np.full((n, nl), np.nan, np.float32)
+    r90 = np.zeros((n, nl), np.uint8)
+    top1 = np.full((n, nl), np.nan, np.float32)
+    spec = np.zeros((n, nl, rmax), np.float32)
+    init_share = np.full((n, nl), np.nan, np.float32)
+    a_cos = np.full((n, nl), np.nan, np.float32)
+    cos = np.zeros((nl, n, n), np.float32)
+    ov_out = np.full((nl, n, n), np.nan, np.float32)
+    ov_in = np.full((nl, n, n), np.nan, np.float32)
+    sketch = np.zeros((n, nl, SKETCH, SKETCH), np.float32)
+    vcache = {}   # (lora, layer) -> scale-weighted right factors for the text part
+    for li, L in enumerate(layers):
+        have = [i for i in range(n) if L["module"] in raw[i][2]]
+        d_out, d_in = L["out"], L["in"]
+        r_out, r_in = layer_projections(L)
+        U = torch.zeros(n, d_out, rmax)
+        V = torch.zeros(n, d_in, rmax)
+        S = torch.zeros(n, rmax)
+        for i in have:
+            t, scale, _ = raw[i]
+            A, B = t[L["module"] + ".A"], t[L["module"] + ".B"][L["rows"]]
+            u, s, v = factor(A, B, scale)
+            r = s.shape[0]
+            U[i, :, :r], S[i, :r], V[i, :, :r] = u, s, v
+            fro[i, li], s1[i, li] = float(s.norm()), float(s[0])
+            erank[i, li], r90[i, li], top1[i, li] = spectrum_stats(s)
+            spec[i, li, :r] = s.numpy()
+            sketch[i, li] = (scale * (r_out @ B) @ (A @ r_in.T)).numpy()
+        # the starting A, estimated as the element-wise median over the adapters of the commonest rank
+        rk = [raw[i][0][L["module"] + ".A"].shape[0] for i in have]
+        common = max(set(rk), key=rk.count)
+        same = [i for i, r in zip(have, rk) if r == common]
+        A0 = torch.stack([raw[i][0][L["module"] + ".A"] for i in same]).median(0).values
+        Q0 = torch.linalg.qr(A0.T)[0]
+        for i in have:
+            Ai = raw[i][0][L["module"] + ".A"]
+            init_share[i, li] = float((V[i, :, :TOP_K].T @ Q0).pow(2).sum() / TOP_K)
+            if Ai.shape == A0.shape:
+                a_cos[i, li] = float((Ai * A0).sum() / (Ai.norm() * A0.norm()))
+        US = U * S[:, None, :]
+        UtU = torch.einsum("iar,jas->ijrs", US, US)
+        VtV = torch.einsum("iar,jas->ijrs", V, V)
+        inner = (UtU * VtV).sum((2, 3))
+        nrm = S.norm(dim=1)
+        c = inner / (nrm[:, None] * nrm[None, :]).clamp(min=1e-30)
+        Uk, Vk = U[:, :, :TOP_K], V[:, :, :TOP_K]
+        oo = torch.einsum("iar,jas->ijrs", Uk, Uk).pow(2).sum((2, 3)) / TOP_K
+        oi = VtV[:, :, :TOP_K, :TOP_K].pow(2).sum((2, 3)) / TOP_K
+        mask = torch.zeros(n, dtype=torch.bool)
+        mask[have] = True
+        pair = mask[:, None] & mask[None, :]
+        cos[li] = torch.where(pair, c, torch.zeros(())).numpy()
+        ov_out[li] = torch.where(pair, oo, torch.full((), float("nan"))).numpy()
+        ov_in[li] = torch.where(pair, oi, torch.full((), float("nan"))).numpy()
+        if L["type"] in ("ca.k", "ca.v"):
+            for i in have:
+                vcache[(i, li)] = (V[i] * S[i][None, :]).clone()   # ||dW x|| = ||S V^T x||
+    print(f"layer analysis done at {time.time() - t0:.0f}s", flush=True)
+
+    # ---- whole-adapter similarity, map and group statistics ----------------------------------------------
+    f2 = np.nan_to_num(fro).astype(np.float64)
+    inner_all = np.einsum("lij,il,jl->ij", cos.astype(np.float64), f2, f2)
+    tot = np.sqrt(np.diag(inner_all))
+    cos_all = inner_all / np.outer(tot, tot)
+    np.fill_diagonal(cos_all, 1.0)
+
+    def pca(gram, k=6):
+        g = gram - gram.mean(0, keepdims=True) - gram.mean(1, keepdims=True) + gram.mean()
+        w, v = np.linalg.eigh(g)
+        idx = np.argsort(w)[::-1][:k]
+        lam = np.clip(w[idx], 1e-12, None)
+        return v[:, idx] * np.sqrt(lam), lam / np.clip(w, 0, None).sum(), lam
+
+    # "which way" map: PCA of the unit-length whole-adapter changes, done exactly from their cosine matrix
+    pc_dir, var_dir, lam_dir = pca(cos_all)
+    # "where" map: PCA of each adapter's layer profile (log relative norm, minus its own mean; 0 where not adapted)
+    base_fro = np.array([l["base_fro"] for l in layers])
+    prof = np.log(np.where(np.isnan(fro), np.nan, fro / base_fro[None, :]))
+    prof = np.nan_to_num(prof - np.nanmean(prof, 1, keepdims=True))
+    prof_mean = prof.mean(0)
+    prof = prof - prof_mean
+    pc_prof, var_prof, lam_prof = pca(prof @ prof.T)
+    prof_load = (prof.T @ pc_prof) / lam_prof[None, :]         # a new profile p maps to (p - prof_mean) @ prof_load
+    assert np.allclose(prof @ prof_load, pc_prof, atol=1e-6)
+    dist = 1 - cos_all
+    dist = (dist + dist.T) / 2
+    np.fill_diagonal(dist, 0)
+    leaf = leaves_list(linkage(squareform(dist, checks=False), "average")).tolist()
+
+    groups = np.array([GROUP_ORDER.index(l["group"]) for l in loras])
+    off = ~np.eye(n, dtype=bool)
+
+    def sep(labels):
+        same = (labels[:, None] == labels[None, :]) & off
+        return cos_all[same].mean() - cos_all[~same & off].mean()
+
+    rng = np.random.default_rng(0)
+    observed = sep(groups)
+    perms = np.array([sep(rng.permutation(groups)) for _ in range(5000)])
+    nn3 = np.argsort(-(cos_all - 2 * np.eye(n)), 1)[:, :3]
+    group_stats = {"within_minus_between": r4(observed), "perm_p": r4((perms >= observed).mean()),
+                   "perm_n": 5000, "nn3_same_group": r4((groups[nn3] == groups[:, None]).mean()),
+                   "nn3_chance": r4(sum((groups == g).sum() * ((groups == g).sum() - 1) for g in set(groups)) / (n * (n - 1))),
+                   "mean": [[None] * len(GROUP_ORDER) for _ in GROUP_ORDER]}
+    for gi in range(len(GROUP_ORDER)):
+        for gj in range(len(GROUP_ORDER)):
+            m = (groups[:, None] == gi) & (groups[None, :] == gj) & off
+            if m.any():
+                group_stats["mean"][gi][gj] = r4(cos_all[m].mean())
+
+    # ---- text: how strongly each cross-attention change responds to phrases --------------------------------
+    text = None
+    if not a.no_text:
+        from transformers import AutoModel, AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(a.prism, cache_dir=cache, trust_remote_code=False)
+        enc = AutoModel.from_pretrained(a.prism, cache_dir=cache, trust_remote_code=True).float().eval()
+        phrases, owner = [], {}
+        for i, lo in enumerate(loras):
+            own = [t.strip() for t in lo["trigger"].split(",") if t.strip()] or [w for w in lo.get("slider", []) if w]
+            for ph in own:
+                if ph not in phrases:
+                    phrases.append(ph)
+                owner.setdefault(i, []).append(phrases.index(ph))
+        n_trig = len(phrases)
+        phrases += [c for c in CONTROLS if c not in phrases]
+        is_ctrl = np.array([j >= n_trig for j in range(len(phrases))])
+        prefix = len(TEMPLATE.format(caption=""))
+        states = []
+        for j in range(0, len(phrases), 32):
+            chunk = phrases[j:j + 32]
+            o = enc.encode(chunk, tok).tokens.float()
+            offs = tok([TEMPLATE.format(caption=c) for c in chunk], padding="max_length", max_length=o.shape[1],
+                       truncation=True, return_offsets_mapping=True)["offset_mapping"]
+            for row, om in zip(o, offs):
+                keep = [k for k, (s, e) in enumerate(om) if e > s and s >= prefix - 1]
+                states.append(row[keep])
+        norm_w = base["text_norm.weight"]
+
+        def ctx(x, proj):   # RMSNorm then the stack's text projection, as model.py
+            y = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6) * norm_w
+            return y @ base[proj + ".weight"].T + base[proj + ".bias"]
+
+        proj_of = {sid: proj for _, sid, _, proj in STAGES}
+        tl = [li for li, L in enumerate(layers) if L["type"] in ("ca.k", "ca.v")]
+        gain = np.full((n, len(tl), len(phrases)), np.nan, np.float32)
+        for q, li in enumerate(tl):
+            L = layers[li]
+            W = base[L["module"] + ".weight"]
+            xs = [ctx(s, proj_of[L["stage"]]) for s in states]
+            den = torch.stack([(x @ W.T).pow(2).sum() for x in xs]).sqrt()
+            for i in range(n):
+                if (i, li) in vcache:
+                    num = torch.stack([(x @ vcache[(i, li)]).pow(2).sum() for x in xs]).sqrt()
+                    gain[i, q] = (num / den).numpy()
+        # per adapter: root-mean-square over its layers, then compared with the control phrases
+        g_all = np.sqrt(np.nanmean(gain.astype(np.float64) ** 2, 1))
+        mu, sd = g_all[:, is_ctrl].mean(1), g_all[:, is_ctrl].std(1)
+        z = (g_all - mu[:, None]) / sd[:, None]
+        for i, lo in enumerate(loras):
+            if i in owner:
+                own = owner[i]
+                rank_among = [int((g_all[i] > g_all[i, j]).sum()) + 1 for j in own]
+                lo["text"] = {"own": own, "z": r4(z[i, own].mean()), "best_rank": min(rank_among),
+                              "ratio": r4(g_all[i, own].mean() / mu[i])}
+        text = {"encoder": PRISM_REPO if a.prism == PRISM_REPO else "Prism 60M (local folder)",
+                "phrases": phrases, "n_trigger": n_trig, "layers": tl}
+        print(f"text part done at {time.time() - t0:.0f}s", flush=True)
+
+    # ---- sketches: int8 per layer, and how well their cosines track the exact ones ------------------------
+    peak = np.abs(sketch).reshape(n, nl, -1).max(2)
+    sk8 = np.round(sketch / np.where(peak > 0, peak, 1)[:, :, None, None] * 127).astype(np.int8)
+    flat = sk8.reshape(n, nl, -1).astype(np.float64)
+    flat /= np.clip(np.linalg.norm(flat, axis=2, keepdims=True), 1e-30, None)
+    cos_sk = np.einsum("ilk,jlk->lij", flat, flat)
+    both = ~np.isnan(ov_out) & off[None]
+    sk_all = np.einsum("lij,il,jl->ij", cos_sk, f2, f2) / np.outer(tot, tot)
+    ex_nn = np.argsort(-(cos_all - 2 * np.eye(n)), 1)
+    sk_nn = np.argsort(-(sk_all - 2 * np.eye(n)), 1)
+    sketch_stats = {
+        "size": SKETCH,
+        "layer_r": r4(np.corrcoef(cos[both], cos_sk[both])[0, 1]),
+        "layer_mae": r4(np.abs(cos[both] - cos_sk[both]).mean()),
+        "overall_r": r4(np.corrcoef(cos_all[off], sk_all[off])[0, 1]),
+        "overall_mae": r4(np.abs(cos_all[off] - sk_all[off]).mean()),
+        "overall_max_err": r4(np.abs(cos_all[off] - sk_all[off]).max()),
+        "nn1_agree": r4((ex_nn[:, 0] == sk_nn[:, 0]).mean()),
+        "top5_overlap": r4(np.mean([len(set(ex_nn[i, :5]) & set(sk_nn[i, :5])) / 5 for i in range(n)])),
+    }
+    print("sketch check:", sketch_stats, flush=True)
+
+    # ---- write -----------------------------------------------------------------------------------
+    blobs, index, pos = [], {}, 0
+
+    def put(name, arr):
+        nonlocal pos
+        raw_bytes = np.ascontiguousarray(arr).tobytes()
+        index[name] = {"dtype": str(arr.dtype), "shape": list(arr.shape), "offset": pos}
+        pad = (-len(raw_bytes)) % 8
+        blobs.append(raw_bytes + b"\0" * pad)
+        pos += len(raw_bytes) + pad
+
+    def q8(x):   # 0..1 -> 0..254, 255 = missing
+        return np.where(np.isnan(x), 255, np.clip(np.round(np.nan_to_num(x) * 254), 0, 254)).astype(np.uint8)
+
+    put("fro", fro)
+    put("s1", s1)
+    put("erank", erank)
+    put("r90", r90)
+    put("top1", top1)
+    put("spec", spec)
+    put("init_share", q8(init_share))
+    put("a_cos", a_cos)
+    put("cos", np.round(cos * 32767).astype(np.int16))
+    put("ov_out", q8(ov_out))
+    put("ov_in", q8(ov_in))
+    put("pc_dir", pc_dir.astype(np.float32))
+    put("pc_prof", pc_prof.astype(np.float32))
+    put("prof_load", prof_load.astype(np.float32))
+    put("prof_mean", prof_mean.astype(np.float32))
+    put("gram_row_mean", cos_all.mean(1).astype(np.float32))
+    put("sketch", sk8)
+    if text:
+        put("gain", gain)
+    (out / "tensors.bin").write_bytes(b"".join(blobs))
+    for L in layers:
+        del L["rows"]
+        L["base_fro"], L["base_s1"] = r4(L["base_fro"]), r4(L["base_s1"])
+    data = {
+        "built": time.strftime("%Y-%m-%d"), "base": {"repo": BASE_REPO, "file": BASE_FILE, "release": "d62-1211"},
+        "top_k": TOP_K, "rmax": rmax, "group_order": GROUP_ORDER,
+        "stages": [{"id": sid, "label": label} for _, sid, label, _ in STAGES if any(l["stage"] == sid for l in layers)],
+        "types": [{"id": t, "label": TYPE_LABEL[t]} for t in TYPE_ORDER], "layers": layers, "loras": loras,
+        "leaf_order": leaf, "var_dir": [r4(v) for v in var_dir], "var_prof": [r4(v) for v in var_prof],
+        "lam_dir": [float(v) for v in lam_dir], "gram_mean": float(cos_all.mean()), "sketch": sketch_stats,
+        "group_stats": group_stats, "text": text, "tensors": index,
+    }
+    (out / "data.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
+    print(f"wrote data.json ({(out / 'data.json').stat().st_size / 1e6:.2f} MB) and tensors.bin ({pos / 1e6:.2f} MB) "
+          f"in {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()
