@@ -43,7 +43,7 @@ GROUPS = {
     "styles": ["console-era", "rarity", "gold", "ice", "alien-vines", "black-and-white", "cyberpunk", "film",
                "flat-shade", "gradients", "outline", "spectral", "square-frame", "stained-glass",
                "neon-sign", "van-gogh", "watercolour", "white-outline"],
-    "posters": ["crime-poster", "art-nouveau", "tarot", "postage-stamp", "constructivist-poster", "art-deco-poster"],
+    "posters": ["crime-poster", "art-nouveau", "tarot", "postage-stamp", "constructivist-poster", "art-deco-poster", "retro-space-poster", "national-park-poster", "woodblock-print", "psychedelic-poster"],
     "scenes": ["desert-landscape", "coral-reef", "night-sky", "autumn-forest", "outer-space"],
     "characters": ["2b", "ada-wong", "aerith", "batman", "chun-li", "cloud", "eve", "frozen", "harley-quinn", "jinx", "joker", "yae-miko",
                    "kerrigan", "lara", "lola", "lucy", "pokemon", "poison-ivy", "pooh", "popeye", "samus",
