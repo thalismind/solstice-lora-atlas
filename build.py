@@ -41,13 +41,15 @@ GROUPS = {
     "holiday": ["snow-globe", "ugly-sweater", "gift-wrapped", "festive-lights", "witch-hat", "easter-egg",
                 "carved-pumpkin", "summer-beach", "sugar-skull", "birthday-party", "lunar-new-year", "snowy-landscape", "candy-cane"],
     "styles": ["console-era", "rarity", "gold", "ice", "alien-vines", "black-and-white", "cyberpunk", "film",
-               "flat-shade", "gradients", "outline", "postage-stamp", "spectral", "square-frame", "stained-glass",
-               "neon-sign", "van-gogh", "crime-poster", "art-nouveau", "tarot", "watercolour", "white-outline", "desert-landscape", "coral-reef", "night-sky", "autumn-forest"],
+               "flat-shade", "gradients", "outline", "spectral", "square-frame", "stained-glass",
+               "neon-sign", "van-gogh", "watercolour", "white-outline"],
+    "posters": ["crime-poster", "art-nouveau", "tarot", "postage-stamp", "constructivist-poster", "art-deco-poster"],
+    "scenes": ["desert-landscape", "coral-reef", "night-sky", "autumn-forest", "outer-space"],
     "characters": ["2b", "ada-wong", "aerith", "batman", "chun-li", "cloud", "eve", "frozen", "harley-quinn", "jinx", "joker", "yae-miko",
                    "kerrigan", "lara", "lola", "lucy", "pokemon", "poison-ivy", "pooh", "popeye", "samus",
                    "scooby-doo", "tifa", "yor-forger"],
 }
-GROUP_ORDER = ["styles", "holiday", "characters", "sliders", "tools"]
+GROUP_ORDER = ["styles", "posters", "scenes", "holiday", "characters", "sliders", "tools"]
 
 # Stacks in forward order, with the text projection each one's cross-attention reads (model.py).
 STAGES = [
@@ -138,6 +140,10 @@ def find_adapters(api, cache, clones):
         info = api.model_info(f"{ORG}/{repo}", files_metadata=True)
         files = [s for s in info.siblings if "/" not in s.rfilename and s.rfilename.endswith(".safetensors")
                  and ".bf16." not in s.rfilename]
+        names = {s.rfilename for s in info.siblings}
+        if not files or "README.md" not in names:   # an empty or half-made repo (no adapter or card yet): skip it
+            print(f"skip {repo}: no adapter or README yet", flush=True)
+            continue
         card = Path(hf_hub_download(f"{ORG}/{repo}", "README.md", cache_dir=cache, token=False)).read_text()
         for s in sorted(files, key=lambda s: s.rfilename):
             want = (s.lfs or {}).get("sha256") if isinstance(s.lfs, dict) else getattr(s.lfs, "sha256", None)
