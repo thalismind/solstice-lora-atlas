@@ -42,7 +42,7 @@ GROUPS = {
                 "carved-pumpkin", "summer-beach", "sugar-skull", "birthday-party", "lunar-new-year", "snowy-landscape", "candy-cane"],
     "styles": ["console-era", "rarity", "gold", "ice", "alien-vines", "black-and-white", "cyberpunk", "film",
                "flat-shade", "gradients", "outline", "postage-stamp", "spectral", "square-frame", "stained-glass",
-               "neon-sign", "van-gogh", "crime-poster", "art-nouveau", "tarot", "watercolour", "white-outline", "desert-landscape"],
+               "neon-sign", "van-gogh", "crime-poster", "art-nouveau", "tarot", "watercolour", "white-outline", "desert-landscape", "coral-reef", "night-sky"],
     "characters": ["2b", "ada-wong", "aerith", "batman", "chun-li", "cloud", "eve", "frozen", "harley-quinn", "joker",
                    "kerrigan", "lara", "lola", "lucy", "pokemon", "poison-ivy", "pooh", "popeye", "samus",
                    "scooby-doo", "tifa", "yor-forger"],
