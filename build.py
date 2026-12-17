@@ -37,7 +37,7 @@ SKETCH = 16  # each layer's change is stored as a SKETCH x SKETCH random project
 
 # Groups follow the Solstice collection. A repo that is not listed falls back to its card tags.
 GROUPS = {
-    "tools": ["doodle", "portrait", "tileset"],
+    "tools": ["doodle", "portrait", "tileset", "silhouette"],
     "holiday": ["snow-globe", "ugly-sweater", "gift-wrapped", "festive-lights", "witch-hat", "easter-egg",
                 "carved-pumpkin", "summer-beach", "sugar-skull", "birthday-party", "lunar-new-year", "snowy-landscape", "candy-cane"],
     "styles": ["console-era", "rarity", "gold", "ice", "alien-vines", "black-and-white", "cyberpunk", "film",
