@@ -2,7 +2,7 @@
 
 An interactive look at what each LoRA for [Solstice 62M beta](https://huggingface.co/ThalisAI/solstice-62m-pixel-art) changes in
 the model: where the weight change sits, how big it is next to the base weights, how many directions it uses, and which
-LoRAs point the same way. It covers the 66 adapters in the public `ThalisAI/solstice-*-lora` and `solstice-*-slider`
+LoRAs point the same way. It covers every adapter in the public `ThalisAI/solstice-*-lora` and `solstice-*-slider`
 repos, measured against the d62-1211 teacher, and it can analyse a LoRA you load in the page.
 
 It is a sibling of the [Solstice Embedding Atlas](https://thalismind.github.io/solstice-embedding-atlas/).
