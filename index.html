@@ -573,7 +573,7 @@ function findAdd() {
   <li>Give a public Hugging Face repo or drop a file. The page reads the file's factors and computes each layer's size, singular values and effective rank exactly, then adds the LoRA to every view as <b>yours</b>.</li>
   <li><b>Comparison with the published set is an estimate.</b> The atlas stores a ${s.size}×${s.size} random projection of each published layer change, and the page projects yours the same way. On the published set, the estimated whole-LoRA cosine tracks the exact one with correlation ${fmt(s.overall_r, 3)} (mean error ${fmt(s.overall_mae, 2)}); single layers are rough (correlation ${fmt(s.layer_r, 2)}, mean error ${fmt(s.layer_mae, 2)}). The estimate finds the same nearest LoRA ${pct(s.nn1_agree, 0)} of the time and ${pct(s.top5_overlap, 0)} of the same top five.</li>
   <li>Your LoRA is placed on the maps by projecting it onto the published set's axes (a linear, out-of-sample projection; the axes do not move). Subspace overlap and the text view need the full published factors and are not available for loaded LoRAs.</li>
-  <li>It must be a LoRA for Solstice 62M d62-1211, in the model's own format: <code>&lt;module&gt;.A</code> and <code>&lt;module&gt;.B</code> tensors with <code>rank</code> and <code>alpha</code> in the metadata.</li></ul>`;
+  <li>It must be a LoRA for Solstice 62M d62-1211 (beta), in the model's own format: <code>&lt;module&gt;.A</code> and <code>&lt;module&gt;.B</code> tensors with <code>rank</code> and <code>alpha</code> in the metadata.</li></ul>`;
 }
 
 // ---- tab: where --------------------------------------------------------------------------------------
