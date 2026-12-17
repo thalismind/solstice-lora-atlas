@@ -74,6 +74,8 @@ section > .finds:last-child { margin: 14px 0 0; }
 .finds li b { font-weight: 600; }
 .spec { display: block; margin: 2px 0 0 1.25em; color: var(--muted); }
 .spec::before { content: "Speculative: "; font-weight: 600; color: var(--pos); }
+.tested { display: block; margin: 2px 0 0 1.25em; color: var(--muted); }
+.tested::before { content: "Tested: "; font-weight: 600; color: var(--accent); }
 .grid2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .grid2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 980px) { .grid2, .grid2.even { grid-template-columns: minmax(0, 1fr); } }
@@ -541,7 +543,7 @@ function findWhere() {
   <li><b>Sliders are the odd group.</b> They are the smallest, and they put ${pct(F.pixShare.sliders, 0)} of their change in the two 32×32 pixel blocks, against ${pct(F.pixShare.styles, 0)} for styles and ${pct(F.pixShare.holiday, 0)} for holiday LoRAs. <span class="spec">colour and shading shifts are decided late, per pixel, so a slider needs the pixel blocks more than a subject does.</span></li>
   <li><b>Holiday accessories lean on the text-reading layers a little more:</b> ${pct(F.kvShare.holiday, 0)} of their change is in cross-attention keys and values, against ${pct(F.kvShare.styles, 0)} for styles, ${pct(F.kvShare.characters, 0)} for characters and ${pct(F.kvShare.sliders, 0)} for sliders (which have no trigger).</li>
   <li><b>Blank pixel columns are a training choice, not a finding:</b> ${F.noPix.characters} of ${F.count.characters} character LoRAs were trained without the pixel blocks. The MLP input holds ${pct(F.mlpShare, 0)} of the raw change only because it is the largest matrix; use the relative measure to compare layers.</li>
-  <li><b>Rank 16 is mostly unused</b> (switch the measure to effective rank). The median LoRA uses about ${fmt(F.erMed, 2)} effective directions per layer: ${fmt(F.erType["mlp.in"], 2)} in the MLP input (${pct(F.top1Type["mlp.in"], 0)} of the change in one direction), ${fmt(F.erType["sa.q"], 2)} to ${fmt(F.erType["sa.k"], 2)} in self-attention query and key, ${fmt(F.erType["sa.o"], 2)} in the self-attention output. <span class="spec">a rank of 4 to 8 might train the same LoRAs; nobody has tested that here.</span></li></ul>`;
+  <li><b>Rank 16 is mostly unused</b> (switch the measure to effective rank). The median LoRA uses about ${fmt(F.erMed, 2)} effective directions per layer: ${fmt(F.erType["mlp.in"], 2)} in the MLP input (${pct(F.top1Type["mlp.in"], 0)} of the change in one direction), ${fmt(F.erType["sa.q"], 2)} to ${fmt(F.erType["sa.k"], 2)} in self-attention query and key, ${fmt(F.erType["sa.o"], 2)} in the self-attention output. <span class="tested">training at rank 4, 8, 32 or 64 lands on the same balance of fit and drift as rank 16, and a published rank-16 file cut to rank 4 by SVD keeps its fit, effect and look, so the shipped files could be a quarter of the size.</span></li></ul>`;
 }
 function findWay() {
   const gs = D.group_stats, m = gs.mean, G = D.group_order, gi = n => G.indexOf(n);
