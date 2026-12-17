@@ -45,11 +45,12 @@ GROUPS = {
                "neon-sign", "van-gogh", "watercolour", "white-outline"],
     "posters": ["crime-poster", "art-nouveau", "tarot", "postage-stamp", "constructivist-poster", "art-deco-poster", "retro-space-poster", "national-park-poster", "woodblock-print", "psychedelic-poster"],
     "scenes": ["desert-landscape", "coral-reef", "night-sky", "autumn-forest", "outer-space"],
+    "subjects": ["celestial-body"],
     "characters": ["2b", "ada-wong", "aerith", "batman", "chun-li", "cloud", "eve", "frozen", "harley-quinn", "jinx", "joker", "yae-miko",
                    "kerrigan", "lara", "lola", "lucy", "pokemon", "poison-ivy", "pooh", "popeye", "samus",
                    "scooby-doo", "tifa", "yor-forger"],
 }
-GROUP_ORDER = ["styles", "posters", "scenes", "holiday", "characters", "sliders", "tools"]
+GROUP_ORDER = ["styles", "posters", "scenes", "subjects", "holiday", "characters", "sliders", "tools"]
 
 # Stacks in forward order, with the text projection each one's cross-attention reads (model.py).
 STAGES = [

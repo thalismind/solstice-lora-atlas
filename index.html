@@ -19,7 +19,7 @@
 :root {
   --bg: #f5f6f8; --panel: #ffffff; --ink: #1b1f27; --muted: #5d6573; --line: #dde1e8; --grid: #e9ecf1;
   --accent: #2f5bd3; --neg: #2f6fd6; --mid: #c9ced8; --pos: #d4602a; --seq-lo: #ffffff; --seq-hi: #173a94; --blank: #eef0f4;
-  --g-styles: #257de0; --g-posters: #c2402a; --g-scenes: #1f9e8a; --g-holiday: #f47230; --g-characters: #00b894; --g-sliders: #6a4ce2; --g-tools: #f2a600; --g-yours: #ec4647;
+  --g-styles: #257de0; --g-posters: #c2402a; --g-scenes: #1f9e8a; --g-subjects: #b5179e; --g-holiday: #f47230; --g-characters: #00b894; --g-sliders: #6a4ce2; --g-tools: #f2a600; --g-yours: #ec4647;
   --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -27,12 +27,12 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #12151b; --panel: #1a1e26; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2b313c; --grid: #20252e;
   --accent: #7ea2ff; --neg: #5b95f0; --mid: #3d4450; --pos: #f08a50; --seq-lo: #1a1e26; --seq-hi: #a9c4ff; --blank: #15181e;
-  --g-styles: #338ced; --g-posters: #e0604a; --g-scenes: #34b8a2; --g-holiday: #e76624; --g-characters: #00a888; --g-sliders: #9887ef; --g-tools: #d28e05; --g-yours: #eb6263;
+  --g-styles: #338ced; --g-posters: #e0604a; --g-scenes: #34b8a2; --g-subjects: #d64fbd; --g-holiday: #e76624; --g-characters: #00a888; --g-sliders: #9887ef; --g-tools: #d28e05; --g-yours: #eb6263;
   color-scheme: dark; } }
 :root[data-theme="dark"] {
   --bg: #12151b; --panel: #1a1e26; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2b313c; --grid: #20252e;
   --accent: #7ea2ff; --neg: #5b95f0; --mid: #3d4450; --pos: #f08a50; --seq-lo: #1a1e26; --seq-hi: #a9c4ff; --blank: #15181e;
-  --g-styles: #338ced; --g-posters: #e0604a; --g-scenes: #34b8a2; --g-holiday: #e76624; --g-characters: #00a888; --g-sliders: #9887ef; --g-tools: #d28e05; --g-yours: #eb6263;
+  --g-styles: #338ced; --g-posters: #e0604a; --g-scenes: #34b8a2; --g-subjects: #d64fbd; --g-holiday: #e76624; --g-characters: #00a888; --g-sliders: #9887ef; --g-tools: #d28e05; --g-yours: #eb6263;
   color-scheme: dark; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -281,14 +281,14 @@ let CSS = {};
 function readCss() {
   const cs = getComputedStyle(document.documentElement);
   for (const k of ["bg", "panel", "ink", "muted", "line", "grid", "accent", "neg", "mid", "pos", "seq-lo", "seq-hi", "blank",
-                   "g-styles", "g-posters", "g-scenes", "g-holiday", "g-characters", "g-sliders", "g-tools", "g-yours"]) CSS[k] = cs.getPropertyValue("--" + k).trim();
+                   "g-styles", "g-posters", "g-scenes", "g-subjects", "g-holiday", "g-characters", "g-sliders", "g-tools", "g-yours"]) CSS[k] = cs.getPropertyValue("--" + k).trim();
 }
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(",")})`; };
 const seq = t => Number.isNaN(t) ? CSS.blank : mix(CSS["seq-lo"], CSS["seq-hi"], Math.max(0, Math.min(1, t)));
 const div = t => Number.isNaN(t) ? CSS.blank : t < 0 ? mix(CSS.mid, CSS.neg, Math.min(1, -t)) : mix(CSS.mid, CSS.pos, Math.min(1, t));
 const gcol = g => CSS["g-" + g] || CSS.muted;
-const SHAPE = { styles: "circle", posters: "hexagon", scenes: "pentagon", holiday: "square", characters: "triangle", sliders: "diamond", tools: "plus", yours: "star" };
+const SHAPE = { styles: "circle", posters: "hexagon", scenes: "pentagon", subjects: "hexagon", holiday: "square", characters: "triangle", sliders: "diamond", tools: "plus", yours: "star" };
 function drawShape(ctx, shape, x, y, r) {
   ctx.beginPath();
   if (shape === "circle") ctx.arc(x, y, r, 0, 6.2832);
