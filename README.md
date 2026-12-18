@@ -1,3 +1,5 @@
+<img src="images/logo.png" alt="Solstice logo: a gold pixel-art sun" width="128" align="right">
+
 # Solstice LoRA Atlas
 
 An interactive look at what each LoRA for [Solstice 62M beta](https://huggingface.co/ThalisAI/solstice-62m-pixel-art) changes in
