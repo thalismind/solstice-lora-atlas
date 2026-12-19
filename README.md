@@ -75,10 +75,10 @@ These are exact. Comparison with the published set is an estimate, so the page d
   the last product, so both languages produce the same float32 values).
 - The page sketches the loaded LoRA the same way. The cosine of two sketches estimates the cosine of the two changes;
   layers are combined with the exact norms.
-- **How close it is**, checked on the 66 published LoRAs: the estimated whole-LoRA cosine has correlation 0.976 with the
-  exact one (mean error 0.017, largest 0.084). Single layers are rough (correlation 0.72, mean error 0.09). The estimate
-  finds the same nearest LoRA 56% of the time and 72% of the same top five. A 24 × 24 sketch would give 0.984 for twice
-  the size.
+- **How close it is**, checked by the build on the 115 published LoRAs: the estimated whole-LoRA cosine has correlation
+  0.977 with the exact one (mean error 0.018, largest 0.097). Single layers are rough (correlation 0.73, mean error 0.09).
+  The estimate finds the same nearest LoRA 54% of the time and 70% of the same top five. On the earlier set of 66, a
+  24 × 24 sketch gave 0.984 for twice the size.
 - The loaded LoRA is placed on the maps by a linear out-of-sample projection onto the published set's principal axes;
   the axes do not move.
 - Subspace overlap and the text view need the published factors and are not available for a loaded LoRA.
@@ -86,8 +86,8 @@ These are exact. Comparison with the published set is an estimate, so the page d
 The LoRA must be for Solstice 62M d62-1211 (beta) in the model's own format: `<module>.A` and `<module>.B` tensors, with `rank`
 and `alpha` in the metadata.
 
-Measured in desktop Chrome (headless, one run each): the page downloads 8.6 MB of data (`tensors.bin` 8.5 MB, 7.1 MB
-gzipped as GitHub Pages serves it; `data.json` 66 KB). A 5.1 MB `.bf16` LoRA from Hugging Face took 0.4 to 0.8 s to fetch
+The page downloads 19.2 MB of data (`tensors.bin` 19.1 MB, about 15.4 MB gzipped as GitHub Pages serves it; `data.json`
+89 KB). Measured in desktop Chrome (headless, one run each): a 5.1 MB `.bf16` LoRA from Hugging Face took 0.4 to 0.8 s to fetch
 and 0.28 s to parse and analyse; a 9.7 MB fp32 file took 0.2 s to analyse. The `.bf16` file is preferred when a repo has
 one; its norms match the fp32 file to 3 digits.
 

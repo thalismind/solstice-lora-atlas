@@ -49,7 +49,10 @@ GROUPS = {
     "characters": ["2b", "ada-wong", "aerith-gainsborough", "ahri", "albedo", "batman", "bayonetta", "chun-li",
                    "cloud-strife", "eve", "frozen", "harley-quinn", "jinx", "joker", "lara-croft", "lola", "lucy",
                    "makima", "nami", "nico-robin", "poison-ivy", "pokemon", "pooh", "popeye", "samus-aran",
-                   "sarah-kerrigan", "scooby-doo", "shadowheart", "tifa", "yae-miko", "yor-forger", "android-18", "raiden-shogun", "yelan"],
+                   "sarah-kerrigan", "scooby-doo", "shadowheart", "tifa", "yae-miko", "yor-forger", "android-18", "raiden-shogun", "yelan",
+                   "bloodrayne", "jill-valentine", "lady-dimitrescu", "lola-bunny", "lollipop-chainsaw", "morrigan-aensland", "witcher",
+                   "pyramid-head", "pinhead", "queen-marika", "rapunzel", "gwen-stacy", "ellie-williams", "helen-parr",
+                   "grace-ashcroft", "ciri", "mavis-dracula"],
 }
 GROUP_ORDER = ["styles", "posters", "scenes", "subjects", "holiday", "characters", "sliders", "tools"]
 
