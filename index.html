@@ -255,10 +255,10 @@ footer ul { margin: 0 0 8px; padding-left: 18px; }
   <ul>
     <li><b>The change.</b> A LoRA adds <code>ΔW = (alpha / rank) · B · A</code> to a linear layer. Everything here is computed from the small factors <code>A</code> and <code>B</code>; the full-size change is never built.</li>
     <li><b>Relative change</b> is <code>‖ΔW‖ / ‖W‖</code> (Frobenius norms), with <code>W</code> from the d62-1211 teacher. Self-attention has one joined query/key/value layer in the model; it is split into its three parts here.</li>
-    <li><b>Effective rank</b> is the exponential of the entropy of the squared singular values: 1 means one direction carries everything, 16 means all sixteen are used equally.</li>
+    <li><b>Effective rank</b> is the exponential of the entropy of the squared singular values: 1 means one direction carries everything, and a value equal to the rank (16 for most LoRAs here) means every direction is used equally.</li>
     <li><b>Cosine</b> between two LoRAs is the Frobenius inner product of their changes over the product of the norms; across several layers the changes are joined into one long vector. A layer one LoRA does not adapt counts as zero.</li>
     <li><b>Subspace overlap</b> is the mean squared cosine of the principal angles between the top-4 singular subspaces: 1 is the same subspace, and two unrelated subspaces of a 384-wide layer give about 0.01.</li>
-    <li><b>Shared start.</b> The published LoRAs were trained from the same seed, so each layer's <code>A</code> began as the same random matrix and <code>B</code> began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside that shared start, so input-side overlap is high for every pair and says little by itself.</li>
+    <li><b>Shared start.</b> The published LoRAs were trained from the same seed, so each layer's <code>A</code> began as the same random matrix and <code>B</code> began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside that shared start, so input-side overlap is high for every pair and says little by itself. Elizabeth is the exception: it was trained at rank 128 and cut to rank 32 by SVD, so its input side does not start from the shared <code>A</code>.</li>
     <li><b>Text triggers</b> uses Prism 60M, the small stand-in for the model's T5Gemma 2B encoder, and phrases on their own rather than full captions.</li>
   </ul>
   <p id="footBuild"></p>
@@ -337,7 +337,7 @@ function layerVal(name, i, l) {   // fro, s1, erank, r90, top1, init
   return USER[i - N0][name][l];
 }
 const has = (i, l) => !Number.isNaN(layerVal("fro", i, l));
-function specOf(i, l) { return i < N0 ? T.spec.subarray((i * NL + l) * D.rmax, (i * NL + l + 1) * D.rmax) : USER[i - N0].spec[l]; }
+function specOf(i, l) { return i < N0 ? T.spec.subarray((i * NL + l) * D.rmax, (i * NL + l) * D.rmax + Math.min(LORAS[i].rank || D.rmax, D.rmax)) : USER[i - N0].spec[l]; }
 const K2 = () => D.sketch.size * D.sketch.size;
 function sketchUnit(i, l) {   // unit-length sketch of a layer as Float32Array, cached
   const cache = sketchUnit.cache || (sketchUnit.cache = new Map()), key = i * 1000 + l;
@@ -543,7 +543,7 @@ function findWhere() {
   <li><b>Sliders are the odd group.</b> They are the smallest, and they put ${pct(F.pixShare.sliders, 0)} of their change in the two 32×32 pixel blocks, against ${pct(F.pixShare.styles, 0)} for styles and ${pct(F.pixShare.holiday, 0)} for holiday LoRAs. <span class="spec">colour and shading shifts are decided late, per pixel, so a slider needs the pixel blocks more than a subject does.</span></li>
   <li><b>Holiday accessories lean on the text-reading layers a little more:</b> ${pct(F.kvShare.holiday, 0)} of their change is in cross-attention keys and values, against ${pct(F.kvShare.styles, 0)} for styles, ${pct(F.kvShare.characters, 0)} for characters and ${pct(F.kvShare.sliders, 0)} for sliders (which have no trigger).</li>
   <li><b>Blank pixel columns are a training choice, not a finding:</b> ${F.noPix.characters} of ${F.count.characters} character LoRAs were trained without the pixel blocks. The MLP input holds ${pct(F.mlpShare, 0)} of the raw change only because it is the largest matrix; use the relative measure to compare layers.</li>
-  <li><b>Rank 16 is mostly unused</b> (switch the measure to effective rank). The median LoRA uses about ${fmt(F.erMed, 2)} effective directions per layer: ${fmt(F.erType["mlp.in"], 2)} in the MLP input (${pct(F.top1Type["mlp.in"], 0)} of the change in one direction), ${fmt(F.erType["sa.q"], 2)} to ${fmt(F.erType["sa.k"], 2)} in self-attention query and key, ${fmt(F.erType["sa.o"], 2)} in the self-attention output. <span class="tested">training at rank 4, 8, 32 or 64 lands on the same balance of fit and drift as rank 16, and a published rank-16 file cut to rank 4 by SVD keeps its fit, effect and look, so the shipped files could be a quarter of the size.</span></li></ul>`;
+  <li><b>Most of the rank is unused</b> (switch the measure to effective rank). The median LoRA uses about ${fmt(F.erMed, 2)} effective directions per layer: ${fmt(F.erType["mlp.in"], 2)} in the MLP input (${pct(F.top1Type["mlp.in"], 0)} of the change in one direction), ${fmt(F.erType["sa.q"], 2)} to ${fmt(F.erType["sa.k"], 2)} in self-attention query and key, ${fmt(F.erType["sa.o"], 2)} in the self-attention output. <span class="tested">training at rank 4, 8, 32 or 64 lands on the same balance of fit and drift as rank 16, and a published rank-16 file cut to rank 4 by SVD keeps its fit, effect and look, so the shipped files could be a quarter of the size.</span></li></ul>`;
 }
 function findWay() {
   const gs = D.group_stats, m = gs.mean, G = D.group_order, gi = n => G.indexOf(n);

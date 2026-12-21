@@ -52,7 +52,8 @@ Two things to keep in mind when reading the numbers:
 - **Shared start.** The published LoRAs were trained from the same seed, so each layer's `A` began as the same random
   matrix (the build estimates it as the element-wise median over the set) and `B` began at zero. Output-side directions
   are fully learned. Input-side directions mostly stay inside the shared start, so input-side overlap is high for every
-  pair.
+  pair. Elizabeth is the exception: it was trained at rank 128 and cut to rank 32 by SVD, so its input side does not
+  start from the shared `A`.
 - **Groups differ in how they were trained**, not only in what they draw: most character LoRAs skip the pixel blocks, and
   sliders train without prior preservation.
 
@@ -75,8 +76,8 @@ These are exact. Comparison with the published set is an estimate, so the page d
   the last product, so both languages produce the same float32 values).
 - The page sketches the loaded LoRA the same way. The cosine of two sketches estimates the cosine of the two changes;
   layers are combined with the exact norms.
-- **How close it is**, checked by the build on the 115 published LoRAs: the estimated whole-LoRA cosine has correlation
-  0.977 with the exact one (mean error 0.018, largest 0.097). Single layers are rough (correlation 0.73, mean error 0.09).
+- **How close it is**, checked by the build on the 125 published LoRAs: the estimated whole-LoRA cosine has correlation
+  0.976 with the exact one (mean error 0.017, largest 0.097). Single layers are rough (correlation 0.73, mean error 0.09).
   The estimate finds the same nearest LoRA 54% of the time and 70% of the same top five. On the earlier set of 66, a
   24 × 24 sketch gave 0.984 for twice the size.
 - The loaded LoRA is placed on the maps by a linear out-of-sample projection onto the published set's principal axes;
@@ -86,8 +87,8 @@ These are exact. Comparison with the published set is an estimate, so the page d
 The LoRA must be for Solstice 62M d62-1211 (beta) in the model's own format: `<module>.A` and `<module>.B` tensors, with `rank`
 and `alpha` in the metadata.
 
-The page downloads 19.2 MB of data (`tensors.bin` 19.1 MB, about 15.4 MB gzipped as GitHub Pages serves it; `data.json`
-89 KB). Measured in desktop Chrome (headless, one run each): a 5.1 MB `.bf16` LoRA from Hugging Face took 0.4 to 0.8 s to fetch
+The page downloads 24.1 MB of data (`tensors.bin` 24.0 MB, about 18.3 MB gzipped as GitHub Pages serves it; `data.json`
+98 KB). Spectra are stored at the largest rank in the set (32) and each LoRA's chart shows its own rank. Measured in desktop Chrome (headless, one run each): a 5.1 MB `.bf16` LoRA from Hugging Face took 0.4 to 0.8 s to fetch
 and 0.28 s to parse and analyse; a 9.7 MB fp32 file took 0.2 s to analyse. The `.bf16` file is preferred when a repo has
 one; its norms match the fp32 file to 3 digits.
 

@@ -45,7 +45,7 @@ def main():
     err = np.abs(jf / fro[have] - 1).max()
     assert err < 1e-4, err
     print(f"norms: {have.sum()} layers, largest relative difference {err:.1e}")
-    spec = tensor("spec")[i][have]
+    spec = tensor("spec")[i][have][:, :data["loras"][i]["rank"]]   # published spectra are padded to the largest rank
     js_spec = np.array([x for x in js["spec"] if x is not None])
     err = np.abs(js_spec - spec).max() / spec.max()
     assert err < 1e-4, err

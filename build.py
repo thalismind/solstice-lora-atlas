@@ -52,7 +52,9 @@ GROUPS = {
                    "sarah-kerrigan", "scooby-doo", "shadowheart", "tifa", "yae-miko", "yor-forger", "android-18", "raiden-shogun", "yelan",
                    "bloodrayne", "jill-valentine", "lady-dimitrescu", "lola-bunny", "lollipop-chainsaw", "morrigan-aensland", "witcher",
                    "pyramid-head", "pinhead", "queen-marika", "rapunzel", "gwen-stacy", "ellie-williams", "helen-parr",
-                   "grace-ashcroft", "ciri", "mavis-dracula"],
+                   "grace-ashcroft", "ciri", "mavis-dracula",
+                   "max-caulfield", "chloe-price", "judy-alvarez", "panam-palmer", "gemma",
+                   "april-oneil", "elizabeth", "judy-hopps", "minthara", "princess-zelda"],
 }
 GROUP_ORDER = ["styles", "posters", "scenes", "subjects", "holiday", "characters", "sliders", "tools"]
 
