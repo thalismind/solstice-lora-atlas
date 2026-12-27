@@ -2,10 +2,20 @@
 
 # Solstice LoRA Atlas
 
-An interactive look at what each LoRA for [Solstice 62M beta](https://huggingface.co/ThalisAI/solstice-62m-pixel-art) changes in
+An interactive look at what each LoRA for [Solstice 62M](https://huggingface.co/ThalisAI/solstice-62m-pixel-art) changes in
 the model: where the weight change sits, how big it is next to the base weights, how many directions it uses, and which
 LoRAs point the same way. It covers every adapter in the public `ThalisAI/solstice-*-lora` and `solstice-*-slider`
-repos, measured against the d62-1211 teacher, and it can analyse a LoRA you load in the page.
+repos, for two releases of the model, each measured against its own teacher, and it can analyse a LoRA you load in the
+page.
+
+- **Solstice 62M 1.0 (d62-1224)**, the default: the 1.0 file of each LoRA, at the top level of its repo.
+- **Solstice 62M beta (d62-1211)**: the beta files, kept in each repo's `d62-1211/` folder (or at the top level of a repo
+  that has no 1.0 file yet).
+
+Pick the release with the **Model** menu at the top of the page, as in the
+[Solstice Prompt Library](https://thalismind.github.io/solstice-prompt-library/). A LoRA with no 1.0 file yet appears
+only under the beta, and the page lists those LoRAs under its title. Numbers from the two releases are not on one scale:
+each release has its own base weights, and the 1.0 files ship at a lower rank (below).
 
 It is a sibling of the [Solstice Embedding Atlas](https://thalismind.github.io/solstice-embedding-atlas/).
 
@@ -20,7 +30,8 @@ Each view opens with what the data shows; lines marked *Speculative* are guesses
 - **Which way:** the matrix of similarities between LoRAs (cosine of the weight change, or overlap of the top-4 output-side
   or input-side singular subspaces), for all layers or one stage or layer type, ordered by group or clustered. Beside it, a
   map of the LoRAs and the mean cosine between groups.
-- **One LoRA:** its facts (trigger, rank, alpha, training, drift where its card gives one, link to its page), its change
+- **One LoRA:** its facts (trigger, rank and alpha, the rank it was trained at when it was cut, training, drift where
+  its card or training record gives one, link to its page), its change
   across depth against its group, block-by-type grids, singular values, nearest LoRAs, and the phrases its text-reading
   layers respond to.
 - **Compare two:** cosine and subspace overlap layer by layer, by stage and by layer type, and which of the two is larger
@@ -47,15 +58,20 @@ change is never built:
   [Prism 60M](https://huggingface.co/ThalisAI/solstice-prism-60m-t5gemma2b), a small stand-in for the model's T5Gemma 2B
   encoder that runs on a CPU.
 
-Two things to keep in mind when reading the numbers:
+Things to keep in mind when reading the numbers:
 
 - **Shared start.** The published LoRAs were trained from the same seed, so each layer's `A` began as the same random
-  matrix (the build estimates it as the element-wise median over the set) and `B` began at zero. Output-side directions
-  are fully learned. Input-side directions mostly stay inside the shared start, so input-side overlap is high for every
-  pair. Elizabeth is the exception: it was trained at rank 128 and cut to rank 32 by SVD, so its input side does not
-  start from the shared `A`.
+  matrix and `B` began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside the
+  shared start, so input-side overlap is high for every pair. For the beta the build estimates that start as the
+  element-wise median over the set and shows how much of each input side still lies inside it; Elizabeth is the
+  exception there (trained at rank 128 and cut to rank 32 by SVD).
+- **Reduced rank (1.0).** Almost every 1.0 file was trained at rank 16 and then cut by SVD to the rank it ships at
+  (mostly 4, 6 or 8, one rank for every layer), so it keeps only its strongest directions. A cut file no longer shows
+  the random start, so the 1.0 view leaves the shared-start measure out; the cut keeps directions inside the span the
+  trained `A` had, so input-side overlap still needs the same care. Any rank, and the alpha stored in the file, are
+  handled the same way: the scale is always `alpha / rank` from the file's metadata.
 - **Groups differ in how they were trained**, not only in what they draw: most character LoRAs skip the pixel blocks, and
-  sliders train without prior preservation.
+  the beta's sliders train without prior preservation.
 
 ## Loading your own LoRA
 
@@ -76,21 +92,32 @@ These are exact. Comparison with the published set is an estimate, so the page d
   the last product, so both languages produce the same float32 values).
 - The page sketches the loaded LoRA the same way. The cosine of two sketches estimates the cosine of the two changes;
   layers are combined with the exact norms.
-- **How close it is**, checked by the build on the 125 published LoRAs: the estimated whole-LoRA cosine has correlation
-  0.976 with the exact one (mean error 0.017, largest 0.097). Single layers are rough (correlation 0.73, mean error 0.09).
-  The estimate finds the same nearest LoRA 54% of the time and 70% of the same top five. On the earlier set of 66, a
-  24 × 24 sketch gave 0.984 for twice the size.
+- **How close it is** is checked by the build on each release's published set and shown on the page's Add a LoRA tab.
+  For 1.0 the estimated whole-LoRA cosine has correlation 0.975 with the exact one (mean error 0.014, largest 0.077);
+  single layers are rough (correlation 0.71, mean error 0.08). The estimate finds the same nearest LoRA 58% of the time
+  and 61% of the same top five. The beta's figures are close to these (0.976 overall, 0.73 per layer). On an earlier,
+  smaller beta set, a 24 × 24 sketch gave 0.984 for twice the size.
 - The loaded LoRA is placed on the maps by a linear out-of-sample projection onto the published set's principal axes;
   the axes do not move.
 - Subspace overlap and the text view need the published factors and are not available for a loaded LoRA.
 
-The LoRA must be for Solstice 62M d62-1211 (beta) in the model's own format: `<module>.A` and `<module>.B` tensors, with `rank`
-and `alpha` in the metadata.
+The LoRA should be for the release shown, in the model's own format: `<module>.A` and `<module>.B` tensors, with `rank`
+and `alpha` in the metadata; any rank works. Given a Solstice repo, the page takes the top-level file for 1.0 and the file in
+`d62-1211/` for the beta when the repo has one. If a file's metadata names another release, the page says so beside the
+result.
 
-The page downloads 24.1 MB of data (`tensors.bin` 24.0 MB, about 18.3 MB gzipped as GitHub Pages serves it; `data.json`
-98 KB). Spectra are stored at the largest rank in the set (32) and each LoRA's chart shows its own rank. Measured in desktop Chrome (headless, one run each): a 5.1 MB `.bf16` LoRA from Hugging Face took 0.4 to 0.8 s to fetch
-and 0.28 s to parse and analyse; a 9.7 MB fp32 file took 0.2 s to analyse. The `.bf16` file is preferred when a repo has
-one; its norms match the fp32 file to 3 digits.
+The page downloads one release at a time:
+
+| release | `tensors.bin` | `data.json` |
+|---|---|---|
+| 1.0 (d62-1224) | 18.6 MB (14.2 MB gzipped) | 89 KB |
+| beta (d62-1211) | 24.0 MB (18.3 MB gzipped) | 97 KB |
+
+GitHub Pages serves them gzipped. Spectra are stored at the largest rank in each release (16 for 1.0, 32 for the beta) and
+each LoRA's chart shows its own rank; most of the file is the pairwise cosines and overlaps and the sketches, which
+grow with the number of LoRAs. Measured in desktop Chrome (headless, one run each): a 5.1 MB `.bf16` LoRA from Hugging
+Face took 0.4 to 0.8 s to fetch and 0.28 s to parse and analyse; a 9.7 MB fp32 file took 0.2 s to analyse. The `.bf16`
+file is preferred when a repo has one; its norms match the fp32 file to 3 digits.
 
 ## Files
 
@@ -98,13 +125,18 @@ one; its norms match the fp32 file to 3 digits.
 |---|---|
 | `index.html` | the page (inline CSS and JS, Google Fonts only, no other library) |
 | `lora.js` | safetensors reader and the in-browser analysis; also runs in Node |
-| `data.json` | LoRA facts, layer list with base norms, group statistics, map statistics, tensor index |
-| `tensors.bin` | per-layer norms, spectra, pairwise cosines and overlaps, sketches, text responses |
-| `build.py` | the offline builder that writes `data.json` and `tensors.bin` |
+| `versions.json` | the releases for the Model menu: id, label, default, build date, LoRA count and data size |
+| `data/<release>/data.json` | LoRA facts, layer list with base norms, group statistics, map statistics, tensor index |
+| `data/<release>/tensors.bin` | per-layer norms, spectra, pairwise cosines and overlaps, sketches, text responses |
+| `build.py` | the offline builder that writes one release's `data.json` and `tensors.bin`, and `versions.json` |
 | `tests/` | checks that `lora.js` and `build.py` agree |
 | `favicon.svg`, `.nojekyll` | tab icon; serve the files as they are |
 
 All URLs are relative, so the page works from any path, including `https://<user>.github.io/<repo>/`.
+
+Deep links: `#lora=witch-hat`, `#compare=witch-hat,snow-globe`, `#way`, `#text`, `#add`; add `&model=d62-1211` for the
+beta (the default release needs no `model`). LoRA ids are the same in both releases, so a link keeps its LoRA when
+you switch.
 
 ## Run locally
 
@@ -118,13 +150,23 @@ All URLs are relative, so the page works from any path, including `https://<user
     pip install torch numpy scipy safetensors huggingface_hub transformers
     python build.py --cache /path/to/cache
 
-The builder lists the public repos, so a new `solstice-<name>-lora` or `-slider` repo is picked up by itself. It downloads
-each fp32 adapter at the top level of each repo, the d62-1211 teacher and Prism 60M into `--cache` (about 1.1 GB), and
-takes about half a minute on a CPU after that. No token is read.
+That one command rebuilds the current release (1.0) from whatever is public when it runs, writes
+`data/d62-1224/data.json` and `tensors.bin`, and refreshes `versions.json`. Run it again after any LoRA is published or
+re-released: the builder lists the public repos, so a new `solstice-<name>-lora` or `-slider` repo, a new 1.0 file
+replacing a beta one, or a retrained file is picked up by itself, and files already in `--cache` are not downloaded
+again. A file counts for a release when its safetensors metadata names that release as its base; the builder reads only
+the header to decide, and prints the files it leaves out. It downloads the matching fp32 adapters, the release's teacher
+and Prism 60M into `--cache`, and takes one to two minutes on a CPU after that. No token is read.
+
+- `--release d62-1211` builds the beta instead (from each repo's `d62-1211/` folder or a top-level beta file). The
+  beta data in this repo is the build published with the beta and is kept as it was, with links pointing at the
+  `d62-1211/` folders.
+- Drift comes from `untriggered_loss_change_pct` in the `train-config.json` beside the file, or else from the card of a
+  top-level file.
 
 - `--clones DIR` uses local clones named like the repos when a file's sha256 matches the published one (git-LFS pointer
   files are skipped).
-- `--teacher FILE` uses a local `teacher.safetensors`.
+- `--teacher FILE` uses a local `teacher.safetensors` of the release being built.
 - `--no-text` leaves out the text part, and then `transformers` is not needed.
 - Groups follow the Solstice collection: add a new repo's short name to `GROUPS` in `build.py`. A repo that is not listed
   falls back to its card tags, then to *styles*.
@@ -132,10 +174,12 @@ takes about half a minute on a CPU after that. No token is read.
 After a rebuild, check that the browser side still agrees with the builder (needs Node):
 
     python tests/test_parity.py /path/to/witch-hat.safetensors witch-hat --bf16 /path/to/witch-hat.bf16.safetensors
+    python tests/test_parity.py /path/to/d62-1211/witch-hat.safetensors witch-hat --model d62-1211
 
 It compares the seeded projections bit for bit, and the norms, spectra, effective ranks and int8 sketches within rounding.
 The findings at the top of each view are written around numbers the page computes from the data, but the sentences
-themselves are fixed: reread them after a rebuild that changes the picture.
+themselves are fixed, one set per release (the beta keeps the text it was published with): reread them after a rebuild
+that changes the picture.
 
 ## Publishing on GitHub Pages
 

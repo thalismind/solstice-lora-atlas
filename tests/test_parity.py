@@ -1,9 +1,9 @@
 """Check that lora.js (browser side) and build.py (offline) agree on one published adapter.
 
-    python tests/test_parity.py <adapter.safetensors> <its id in data.json> [--bf16 <the .bf16 file>]
+    python tests/test_parity.py <adapter.safetensors> <its id in data.json> [--bf16 <the .bf16 file>] [--model d62-1211]
 
 Compares the seeded projections bit for bit, and the norms, spectra, effective ranks and int8 sketches within rounding.
-Needs node on the PATH and a built data.json / tensors.bin."""
+Reads data/<model>/data.json and tensors.bin (default: the default model in versions.json). Needs node on the PATH."""
 import hashlib
 import json
 import subprocess
@@ -17,16 +17,23 @@ sys.path.insert(0, str(ROOT))
 import build  # noqa: E402
 
 
+def data_dir():
+    if "--model" in sys.argv:
+        return ROOT / "data" / sys.argv[sys.argv.index("--model") + 1]
+    return ROOT / "data" / json.loads((ROOT / "versions.json").read_text())["default"]
+
+
 def run_js(path):
-    out = subprocess.run(["node", str(ROOT / "tests" / "parity.cjs"), str(path), str(ROOT / "data.json")],
+    out = subprocess.run(["node", str(ROOT / "tests" / "parity.cjs"), str(path), str(data_dir() / "data.json")],
                          check=True, capture_output=True, text=True, timeout=300).stdout
     return json.loads(out)
 
 
 def main():
     path, lora_id = sys.argv[1], sys.argv[2]
-    data = json.loads((ROOT / "data.json").read_text())
-    blob = (ROOT / "tensors.bin").read_bytes()
+    print(f"data: {data_dir().relative_to(ROOT)}")
+    data = json.loads((data_dir() / "data.json").read_text())
+    blob = (data_dir() / "tensors.bin").read_bytes()
 
     def tensor(name):
         t = data["tensors"][name]

@@ -146,7 +146,7 @@
     if (!modules.length) throw new Error("no <module>.A / <module>.B tensor pairs in this file: not a Solstice LoRA");
     const known = new Set(layers.map(l => l.module));
     const unknown = modules.filter(m => !known.has(m));
-    if (unknown.length === modules.length) throw new Error("none of this file's modules belong to Solstice 62M d62-1211 (first: " + modules[0] + ")");
+    if (unknown.length === modules.length) throw new Error("none of this file's modules belong to Solstice 62M (first: " + modules[0] + ")");
     const firstRank = t[modules[0] + ".A"].shape[0];
     const rank = Number(meta.rank || firstRank), alpha = Number(meta.alpha || rank), scale = alpha / rank;
     const cache = new Map();   // per module: A A^T and Ra, shared by the q, k and v thirds

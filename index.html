@@ -44,6 +44,9 @@ h2 { font-family: var(--font-display); font-weight: 600; font-size: 1rem; margin
 h3 { font-family: var(--font-display); font-weight: 600; font-size: 0.9rem; margin: 0 0 6px; }
 .lede { color: var(--muted); max-width: 76ch; margin: 4px 0 0; }
 header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 14px; }
+.titlerow { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: end; justify-content: space-between; }
+.vnote { color: var(--muted); font-size: 12.5px; max-width: 100ch; margin: 6px 0 0; }
+.vnote b { color: var(--ink); font-weight: 600; }
 a { color: var(--accent); text-underline-offset: 2px; }
 .topline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
 .topline { align-items: center; }
@@ -122,8 +125,12 @@ footer ul { margin: 0 0 8px; padding-left: 18px; }
 <nav class="topline" aria-label="Solstice links"><b>Solstice</b><a href="https://huggingface.co/ThalisAI/solstice-62m-pixel-art"><img src="https://img.shields.io/badge/Hugging%20Face-Solstice%2062M-FFD21E?logo=huggingface" alt="Get the Solstice 62M model on Hugging Face"></a><a href="https://huggingface.co/ThalisAI/solstice-prism-60m-t5gemma2b"><img src="https://img.shields.io/badge/Hugging%20Face-Prism%2060M-FFD21E?logo=huggingface" alt="Get the Solstice Prism 60M text encoder on Hugging Face"></a><a href="https://huggingface.co/ThalisAI/solstice-prism-140m-t5gemma2b"><img src="https://img.shields.io/badge/Hugging%20Face-Prism%20140M-FFD21E?logo=huggingface" alt="Get the Solstice Prism 140M text encoder on Hugging Face"></a><a href="https://huggingface.co/collections/ThalisAI/solstice-models-6b18cf1631dd7a55cbfab1e1"><img src="https://img.shields.io/badge/Hugging%20Face-LoRA%20collection-FFD21E?logo=huggingface" alt="Browse the Solstice LoRA collection on Hugging Face"></a><a href="https://thalismind.github.io/solstice-embedding-atlas/"><img src="https://img.shields.io/badge/explore-Embedding%20Atlas-2f5bd3" alt="Explore prompt embeddings in the Solstice Embedding Atlas"></a><a href="https://thalismind.github.io/solstice-prompt-library/"><img src="https://img.shields.io/badge/search-Prompt%20Library-2e8b57" alt="Search the prompt vocabulary in the Solstice Prompt Library"></a><a href="https://huggingface.co/spaces/ThalisAI/solstice-62m-webgpu"><img src="https://img.shields.io/badge/Spaces-Try%20WebGPU%20demo-579ACA?logo=huggingface" alt="Try the Solstice WebGPU demo on Hugging Face Spaces"></a></nav>
 
 <header>
-  <h1>Solstice LoRA Atlas</h1>
+  <div class="titlerow">
+    <h1>Solstice LoRA Atlas</h1>
+    <label class="ctl" id="modelBox" hidden><span>Model</span><select id="model" aria-label="Model release whose LoRAs to show"></select></label>
+  </div>
   <p class="lede" id="lede">What each LoRA for Solstice 62M changes in the model: where the weight change sits, how big it is next to the base weights, how many directions it uses, and which LoRAs point the same way.</p>
+  <p class="vnote" id="vnote" hidden></p>
 </header>
 
 <div class="tabs" role="tablist" id="tabs">
@@ -254,11 +261,13 @@ footer ul { margin: 0 0 8px; padding-left: 18px; }
   <h2>How to read this</h2>
   <ul>
     <li><b>The change.</b> A LoRA adds <code>ΔW = (alpha / rank) · B · A</code> to a linear layer. Everything here is computed from the small factors <code>A</code> and <code>B</code>; the full-size change is never built.</li>
-    <li><b>Relative change</b> is <code>‖ΔW‖ / ‖W‖</code> (Frobenius norms), with <code>W</code> from the d62-1211 teacher. Self-attention has one joined query/key/value layer in the model; it is split into its three parts here.</li>
-    <li><b>Effective rank</b> is the exponential of the entropy of the squared singular values: 1 means one direction carries everything, and a value equal to the rank (16 for most LoRAs here) means every direction is used equally.</li>
+    <li><b>Relative change</b> is <code>‖ΔW‖ / ‖W‖</code> (Frobenius norms), with <code>W</code> from the <span id="fRelease">release's</span> teacher. Self-attention has one joined query/key/value layer in the model; it is split into its three parts here.</li>
+    <li><b>Effective rank</b> is the exponential of the entropy of the squared singular values: 1 means one direction carries everything, and a value equal to the rank (<span id="fRank">the LoRA's rank</span>) means every direction is used equally.</li>
     <li><b>Cosine</b> between two LoRAs is the Frobenius inner product of their changes over the product of the norms; across several layers the changes are joined into one long vector. A layer one LoRA does not adapt counts as zero.</li>
     <li><b>Subspace overlap</b> is the mean squared cosine of the principal angles between the top-4 singular subspaces: 1 is the same subspace, and two unrelated subspaces of a 384-wide layer give about 0.01.</li>
-    <li><b>Shared start.</b> The published LoRAs were trained from the same seed, so each layer's <code>A</code> began as the same random matrix and <code>B</code> began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside that shared start, so input-side overlap is high for every pair and says little by itself. Elizabeth is the exception: it was trained at rank 128 and cut to rank 32 by SVD, so its input side does not start from the shared <code>A</code>.</li>
+    <li id="fShared"><b>Shared start.</b> The published LoRAs were trained from the same seed, so each layer's <code>A</code> began as the same random matrix and <code>B</code> began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside that shared start, so input-side overlap is high for every pair and says little by itself. Elizabeth is the exception: it was trained at rank 128 and cut to rank 32 by SVD, so its input side does not start from the shared <code>A</code>.</li>
+    <li id="fReduced" hidden></li>
+    <li><b>Models.</b> The model picker at the top switches between the LoRAs for Solstice 62M 1.0 (d62-1224) and the beta (d62-1211). Each release is measured against its own teacher, so numbers from the two releases are not on one scale; a LoRA with no 1.0 file yet appears only under the beta.</li>
     <li><b>Text triggers</b> uses Prism 60M, the small stand-in for the model's T5Gemma 2B encoder, and phrases on their own rather than full captions.</li>
   </ul>
   <p id="footBuild"></p>
@@ -278,6 +287,7 @@ const median = a => { const s = Array.from(a).filter(x => !Number.isNaN(x)).sort
 const mean = a => { let s = 0, n = 0; for (const x of a) if (!Number.isNaN(x)) { s += x; n++; } return n ? s / n : NaN; };
 
 let D, T, NL, N0, LORAS, STAGE_IDS, TYPE_IDS, BLOCKS;
+let VERS = null, REL = null;   // versions.json and the release shown (its folder under data/)
 const USER = [];   // loaded in this session: per-layer arrays and sketches
 const S = { tab: "where", hCols: "block", hSel: null, lora: 0, lSel: null, a: 0, b: 1 };
 
@@ -535,8 +545,25 @@ function computeFindings() {
   };
 }
 const names = idx => idx.map(i => esc(LORAS[i].id)).join(", ");
+/* The sentences are fixed per release and written around the numbers the page computes; the beta keeps the text it was
+   published with, and 1.0 has its own. Reread them after a rebuild that changes the picture. */
+const BETA = () => D.base.release === "d62-1211";
+const present = g => D.group_order.includes(g);
 function findWhere() {
   const g = F.gTot, G = D.group_order;
+  if (!BETA()) {
+    const steps = [...new Set(LORAS.slice(0, N0).map(L => L.steps).filter(Boolean))], at5k = LORAS.slice(0, N0).filter(L => L.steps === 5000).length;
+    const kvTop = G.slice().sort((a, b) => F.kvShare[b] - F.kvShare[a]);
+    const rc = {}; LORAS.slice(0, N0).forEach(L => rc[L.rank] = (rc[L.rank] || 0) + 1);
+    const ranks = Object.keys(rc).map(Number).sort((a, b) => a - b);
+    $("find-where").innerHTML = `<h2>What this shows</h2><ul>
+  <li><b>Every LoRA changes every layer it adapts by several percent, spread evenly through the network.</b> The median LoRA moves the weights by ${pct(F.totMed)} of their norm (from ${pct(F.totMin)} to ${pct(F.totMax)}). No block or layer type stands out as "where the LoRA lives": relative change is about ${pct(F.otherRel)} for most layer types and ${pct(F.mlpRel)} for the MLP input.</li>
+  <li><b>Size does not follow training length in this release.</b> ${at5k} of the ${N0} LoRAs were trained for 5,000 steps; the others are saves picked by eye from runs of 5,000 steps or more (earlier saves where later ones added specks or drift), so step count says little (rank correlation of size with training steps ${fmt(F.stepCorr, 2)}). The largest are ${names(F.biggest)}, the smallest ${names(F.smallest)}. Median by group: ${G.map(x => `${x} ${pct(g[x])}`).join(", ")}.</li>
+  <li><b>Posters lean on the text-reading layers most:</b> ${pct(F.kvShare.posters, 0)} of their change is in cross-attention keys and values, against ${G.filter(x => x !== "posters").map(x => `${pct(F.kvShare[x], 0)} for ${x}`).join(", ")}.</li>
+  <li><b>Blank pixel columns are a training choice, not a finding:</b> ${F.noPix.characters} of ${F.count.characters} character LoRAs were trained without the pixel blocks. The MLP input holds ${pct(F.mlpShare, 0)} of the raw change only because it is the largest matrix; use the relative measure to compare layers.</li>
+  <li><b>The 1.0 files keep only their strongest directions.</b> ${LORAS.slice(0, N0).filter(L => L.trained_rank).length} of the ${N0} were cut by SVD after training; the shipped ranks are ${ranks.map(r => `${r} (${rc[r]} LoRA${rc[r] > 1 ? "s" : ""})`).join(", ")}. Even so, the median LoRA uses about ${fmt(F.erMed, 2)} effective directions per layer (switch the measure to effective rank): ${fmt(F.erType["mlp.in"], 2)} in the MLP input (${pct(F.top1Type["mlp.in"], 0)} of the change in one direction), ${fmt(F.erType["sa.q"], 2)} to ${fmt(F.erType["sa.k"], 2)} in self-attention query and key, ${fmt(F.erType["sa.o"], 2)} in the self-attention output. Longer-trained LoRAs use more of them (rank correlation of effective rank with steps ${fmt(F.erStepCorr, 2)}).</li></ul>`;
+    return;
+  }
   $("find-where").innerHTML = `<h2>What this shows</h2><ul>
   <li><b>Every LoRA changes every layer it adapts by a few percent, spread evenly through the network.</b> The median LoRA moves the weights by ${pct(F.totMed)} of their norm (from ${pct(F.totMin)} to ${pct(F.totMax)}). No block or layer type stands out as "where the LoRA lives": relative change is about ${pct(F.otherRel)} for most layer types and ${pct(F.mlpRel)} for the MLP input.</li>
   <li><b>Size follows training length more than subject.</b> The largest are ${names(F.biggest)}, the smallest ${names(F.smallest)}. Median by group: ${G.map(x => `${x} ${pct(g[x])} (${fmt(F.gSteps[x])} steps)`).join(", ")}. Rank correlation of size with training steps: ${fmt(F.stepCorr, 2)}.</li>
@@ -549,6 +576,16 @@ function findWay() {
   const gs = D.group_stats, m = gs.mean, G = D.group_order, gi = n => G.indexOf(n);
   const top = F.pairs.filter(p => LORAS[p[1]].repo !== LORAS[p[2]].repo).slice(0, 3), low = F.pairs[F.pairs.length - 1];
   const fam = F.pairs.filter(p => LORAS[p[1]].repo === LORAS[p[2]].repo).map(p => p[0]);
+  if (!BETA()) {
+    $("find-way").innerHTML = `<h2>What this shows</h2><ul>
+  <li><b>LoRAs of one kind point the same way.</b> A LoRA's three nearest neighbours are in its own group ${pct(gs.nn3_same_group, 0)} of the time (${pct(gs.nn3_chance, 0)} by chance; shuffling the group labels ${gs.perm_n.toLocaleString()} times never matched the real gap). Mean cosine inside a group: styles ${sgn(m[gi("styles")][gi("styles")])}, holiday ${sgn(m[gi("holiday")][gi("holiday")])}, scenes ${sgn(m[gi("scenes")][gi("scenes")])}, characters ${sgn(m[gi("characters")][gi("characters")])}.</li>
+  <li><b>Characters separate from styles; holiday accessories sit with the styles.</b> Styles to holiday ${sgn(m[gi("styles")][gi("holiday")])}, but characters to styles only ${sgn(m[gi("characters")][gi("styles")])}. <span class="spec">part of this is how each kind was made (different training pictures, and most characters skip the pixel blocks), not only what it draws.</span></li>
+  <li><b>No pair points against another.</b> The least aligned pair in the set is ${esc(LORAS[low[1]].id)} and ${esc(LORAS[low[2]].id)} at ${sgn(low[0])}. This release has no sliders, which held the opposed pairs in the beta.</li>
+  <li><b>Closest pairs:</b> ${top.map(p => `${esc(LORAS[p[1]].id)} and ${esc(LORAS[p[2]].id)} (${sgn(p[0])})`).join(", ")}${fam.length ? `; files from one repo reach ${sgn(Math.max(...fam))}` : ""}.</li>
+  <li><b>The average pair is slightly aligned</b> (mean cosine ${sgn(F.cosMean)}, where unrelated changes would give 0.00 ± 0.01). <span class="spec">a shared pull from prior preservation, which every LoRA here trains with.</span></li>
+  <li><b>Read the input side with care.</b> Input-side overlap is still several times the output side's (mean ${fmt(F.ovIn, 2)} against ${fmt(F.ovOut, 2)}; unrelated subspaces give ${fmt(D.top_k / 384, 2)}). The 1.0 files were cut by SVD, so the shared start can no longer be measured from them, but the cut keeps directions inside the span each trained <code>A</code> had, and every one was trained from the same seed.</li></ul>`;
+    return;
+  }
   $("find-way").innerHTML = `<h2>What this shows</h2><ul>
   <li><b>LoRAs of one kind point the same way.</b> A LoRA's three nearest neighbours are in its own group ${pct(gs.nn3_same_group, 0)} of the time (${pct(gs.nn3_chance, 0)} by chance; shuffling the group labels ${gs.perm_n.toLocaleString()} times never matched the real gap). Mean cosine inside a group: styles ${sgn(m[gi("styles")][gi("styles")])}, holiday ${sgn(m[gi("holiday")][gi("holiday")])}, characters ${sgn(m[gi("characters")][gi("characters")])}.</li>
   <li><b>Characters separate from styles; holiday accessories sit with the styles.</b> Styles to holiday ${sgn(m[gi("styles")][gi("holiday")])}, but characters to styles only ${sgn(m[gi("characters")][gi("styles")])}. <span class="spec">part of this is how each kind was made (different training pictures, and most characters skip the pixel blocks), not only what it draws.</span></li>
@@ -560,6 +597,15 @@ function findWay() {
 function findText() {
   if (!D.text) { $("find-text").innerHTML = "<h2>Not built</h2><p>This build left the text part out.</p>"; return; }
   const g = F.textG;
+  if (!BETA()) {
+    const G = D.group_order.filter(x => g[x][1]);
+    $("find-text").innerHTML = `<h2>What this shows</h2><ul>
+  <li><b>Most LoRAs are tuned to their own trigger.</b> Cross-attention keys and values are the only adapted layers that read the prompt. Feeding each of ${D.text.phrases.length} phrases through them, ${F.textTop} of ${F.texted} LoRAs change their output most for their own trigger.</li>
+  <li><b>By group:</b> ${G.map(x => `${x} ${g[x][0]} of ${g[x][1]}`).join(", ")}.</li>
+  <li><b>Some names barely register:</b> ${F.textWeak.map(esc).join(", ") || "none"} respond to their trigger no more than to an ordinary word. <span class="spec">those LoRAs may bind to the description that follows the name, or the small stand-in encoder may blur rare names; the cards show they work in use.</span></li>
+  <li>Measured with <b>Prism 60M</b> (version 3), a small stand-in for the model's T5Gemma 2B encoder, on phrases alone. Treat single cells as rough.</li></ul>`;
+    return;
+  }
   $("find-text").innerHTML = `<h2>What this shows</h2><ul>
   <li><b>Most LoRAs are tuned to their own trigger.</b> Cross-attention keys and values are the only adapted layers that read the prompt. Feeding each of ${D.text.phrases.length} phrases through them, ${F.textTop} of ${F.texted} LoRAs change their output most for their own trigger.</li>
   <li><b>By group:</b> holiday ${g.holiday[0]} of ${g.holiday[1]}, styles ${g.styles[0]} of ${g.styles[1]}, characters ${g.characters[0]} of ${g.characters[1]}. Holiday accessories are the most sharply tuned.</li>
@@ -573,7 +619,7 @@ function findAdd() {
   <li>Give a public Hugging Face repo or drop a file. The page reads the file's factors and computes each layer's size, singular values and effective rank exactly, then adds the LoRA to every view as <b>yours</b>.</li>
   <li><b>Comparison with the published set is an estimate.</b> The atlas stores a ${s.size}×${s.size} random projection of each published layer change, and the page projects yours the same way. On the published set, the estimated whole-LoRA cosine tracks the exact one with correlation ${fmt(s.overall_r, 3)} (mean error ${fmt(s.overall_mae, 2)}); single layers are rough (correlation ${fmt(s.layer_r, 2)}, mean error ${fmt(s.layer_mae, 2)}). The estimate finds the same nearest LoRA ${pct(s.nn1_agree, 0)} of the time and ${pct(s.top5_overlap, 0)} of the same top five.</li>
   <li>Your LoRA is placed on the maps by projecting it onto the published set's axes (a linear, out-of-sample projection; the axes do not move). Subspace overlap and the text view need the full published factors and are not available for loaded LoRAs.</li>
-  <li>It must be a LoRA for Solstice 62M d62-1211 (beta), in the model's own format: <code>&lt;module&gt;.A</code> and <code>&lt;module&gt;.B</code> tensors with <code>rank</code> and <code>alpha</code> in the metadata.</li></ul>`;
+  <li>It must be a LoRA for ${esc(relName(VERS.models.find(x => x.id === REL)))}, the model shown, in the model's own format: <code>&lt;module&gt;.A</code> and <code>&lt;module&gt;.B</code> tensors with <code>rank</code> and <code>alpha</code> in the metadata. Any rank works. From a Solstice repo the page takes the file for this release (the top level for 1.0, the <code>d62-1211/</code> folder for the beta when the repo has one).</li></ul>`;
 }
 
 // ---- tab: where --------------------------------------------------------------------------------------
@@ -595,7 +641,7 @@ function drawWhere() {
   const lo = metric === "erank" ? 1 : 0;
   const rowMax = V.map(r => Math.max(...r.filter(v => !Number.isNaN(v)), 1e-30));
   const m = METRIC[metric];
-  $("hLegend").innerHTML = rampLegend(rowNorm ? "0" : m.f(lo), rowNorm ? "row maximum" : m.f(hi) + (fixed ? "" : " or more"), "seq", `<span class="row">${esc(m.name)}</span><span class="row" style="margin-left:auto">${groupLegend()}</span>`);
+  $("hLegend").innerHTML = rampLegend(rowNorm ? "0" : m.f(lo), rowNorm ? "row maximum" : m.f(hi) + (fixed ? "" : " or more"), "seq", `<span class="row">${esc(m.name)}</span><span class="row" style="margin-left:auto;flex-wrap:wrap;gap:4px 14px">${groupLegend()}</span>`);
   const sel = S.hSel ? { r: order.indexOf(S.hSel.i), c: S.hSel.mode === S.hCols ? S.hSel.c : -1 } : null;
   heat($("hHeat"), {
     rows: order.map(i => ({ label: LORAS[i].id, group: LORAS[i].group })), cols, cw: S.hCols === "layer" ? 5 : S.hCols === "block" ? 22 : 34, ch: 14,
@@ -683,7 +729,7 @@ function drawWay() {
     click: (r, c) => { if (r !== c) { S.a = order[r]; S.b = order[c]; setTab("compare"); } },
     rowClick: r => openLora(order[r]),
   });
-  $("wMatNote").textContent = (measure === "in" ? "High everywhere because the published LoRAs share their starting A; see the note above. " : "") + "Rows and columns are the LoRAs in the same order, marked by group; hover a cell for the pair, click it to compare the two.";
+  $("wMatNote").textContent = (measure === "in" && D.shared_start ? "High everywhere because the published LoRAs share their starting A; see the note above. " : "") + "Rows and columns are the LoRAs in the same order, marked by group; hover a cell for the pair, click it to compare the two.";
   $("wMapLegend").innerHTML = groupLegend();
   drawMap();
   const G = D.group_order, m = D.group_stats.mean;
@@ -737,10 +783,10 @@ function drawLora() {
   $("lName").innerHTML = `${shapeSvg(L.group)} ${esc(L.name || L.id)}`;
   const near = nearest(i, all), tot = agg("rel", i, all);
   const facts = [["Group", L.group], ["Trigger", L.trigger || (L.slider ? `none; strength runs from ${L.slider[0]} (−) to ${L.slider[1]} (+)` : "none")],
-    ["Rank / alpha", `${L.rank} / ${L.alpha}`], ["Adapted", `${L.modules} linear layers (${L.blocks || "blocks from the file"})`],
+    ["Rank / alpha", `${L.rank} / ${L.alpha}${L.trained_rank ? ` (trained at rank ${L.trained_rank}, cut by SVD)` : ""}`], ["Adapted", `${L.modules} linear layers (${L.blocks || "blocks from the file"})`],
     ["Training", [L.steps ? L.steps.toLocaleString() + " steps" : "", L.lr ? "lr " + L.lr : "", L.sprites ? L.sprites.toLocaleString() + " sprites" : "", L.prior === false ? "no prior preservation" : ""].filter(Boolean).join(", ") || "not recorded"],
     ["Total change", `${pct(tot, 2)} of the adapted base weights (norm ${fmt(agg("abs", i, all))})`], ["Effective rank", `${fmt(agg("erank", i, all))} of ${L.rank} on average`]];
-  if (L.drift != null) facts.push(["Drift (from its card)", `+${L.drift}% loss on ordinary prompts without the trigger`]);
+  if (L.drift != null) facts.push(["Drift", `${L.drift < 0 ? "−" : "+"}${Math.abs(L.drift)}% loss on ordinary prompts without the trigger (from its card or training record)`]);
   if (L.val_loss != null) facts.push(["Validation loss", String(L.val_loss)]);
   if (L.repo) facts.push(["Page", `<a href="https://huggingface.co/${esc(L.repo)}">${esc(L.repo)}</a>${L.file ? " · " + esc(L.file) : ""}`]);
   if (L.desc) facts.push(["Card", esc(L.desc)]);
@@ -771,7 +817,7 @@ function drawLora() {
   const pick = l => { S.lSel = l; drawLora(); };
   blockTypeGrid(box, `Relative change (0 to ${pct(relMax, 1)})`, l => layerVal("fro", i, l) / D.layers[l].base_fro, v => seq(v / relMax), v => "relative change " + pct(v, 2), pick, sel);
   blockTypeGrid(box, "Effective rank (1 to 8 or more)", l => layerVal("erank", i, l), v => seq((v - 1) / 7), v => "effective rank " + fmt(v), pick, sel);
-  if (!isUser) blockTypeGrid(box, "Input side moved off the starting A (0 to 60%)", l => 1 - layerVal("init", i, l), v => seq(v / 0.6), v => pct(v, 0) + " of the top input directions lie outside the starting A", pick, sel);
+  if (!isUser && D.shared_start) blockTypeGrid(box, "Input side moved off the starting A (0 to 60%)", l => 1 - layerVal("init", i, l), v => seq(v / 0.6), v => pct(v, 0) + " of the top input directions lie outside the starting A", pick, sel);
   $("lDetail").innerHTML = S.lSel != null ? specPanel(i, [S.lSel], `${L.id} · ${layerLabel(S.lSel)}`) : `<p class="empty">Click a cell above to see its singular values.</p>`;
   // nearest
   const stageCos = j => D.stages.map(st => cosAgg(i, j, layersWhere(x => x.stage === st.id)));
@@ -786,6 +832,21 @@ function drawLora() {
   } else $("lText").innerHTML = `<h2>Phrases its text-reading layers respond to</h2><p class="empty">${isUser ? "The text view is built offline and is not available for loaded LoRAs." : "Not built."}</p>`;
 }
 function openLora(i) { S.lora = i; S.lSel = null; setTab("lora"); }
+function footerForRelease(v) {
+  const ranks = [...new Set(LORAS.slice(0, N0).map(L => L.rank))].sort((a, b) => a - b);
+  const common = ranks.map(r => [r, LORAS.slice(0, N0).filter(L => L.rank === r).length]).sort((a, b) => b[1] - a[1])[0];
+  $("fRelease").textContent = relName(v);
+  $("fRank").textContent = ranks.length === 1 ? String(ranks[0]) : `${common[0]} for most LoRAs here; ranks run from ${ranks[0]} to ${ranks[ranks.length - 1]}`;
+  $("fShared").hidden = !D.shared_start;
+  const cut = LORAS.slice(0, N0).filter(L => L.trained_rank);
+  if (!D.shared_start && cut.length) {
+    const from = [...new Set(cut.map(L => L.trained_rank))].sort((a, b) => a - b), to = [...new Set(cut.map(L => L.rank))].sort((a, b) => a - b);
+    $("fReduced").innerHTML = `<b>Reduced rank.</b> ${cut.length} of the ${N0} LoRAs in this release were trained at rank ${from.join(" or ")} and then cut by SVD to the rank they ship at (${to.join(", ")}; one rank for every layer), so each file keeps only its strongest directions. The build estimates the shared random start of <code>A</code> from the trained files, which a cut file no longer shows, so the shared-start measure (input side inside the starting A) is left out here. The cut keeps directions inside the span the trained <code>A</code> had, so read input-side overlap with the same care as in the beta.`;
+    $("fReduced").hidden = false;
+  }
+  const initOpt = $("hMetric").querySelector('option[value="init"]');
+  if (initOpt) initOpt.hidden = initOpt.disabled = !D.shared_start;
+}
 
 // ---- tab: compare ------------------------------------------------------------------------------------
 function drawCompare() {
@@ -798,7 +859,7 @@ function drawCompare() {
     <li><b>Overall cosine ${sgn(c)}</b>${est ? " (estimated from stored projections)" : ""}: ${c > 0.3 ? "strongly aligned" : c > 0.1 ? "clearly aligned" : c > 0.03 ? "weakly aligned" : c > -0.03 ? "unrelated" : "opposed"}. ${est ? "" : `${pc} of the ${F.pairs.length} published pairs are closer.`} The set's mean is ${sgn(F.cosMean)}.</li>
     <li><b>Size:</b> ${esc(A.id)} changes the weights by ${pct(agg("rel", a, all), 2)}, ${esc(B.id)} by ${pct(agg("rel", b, all), 2)}.</li>
     ${best.length ? `<li><b>Most alike in</b> ${esc(layerLabel(best[0]))} (${sgn(cosLayer(best[0], a, b))}); least in ${esc(layerLabel(best[best.length - 1]))} (${sgn(cosLayer(best[best.length - 1], a, b))}). ${layerCos.filter(v => v > 0).length} of ${layerCos.length} shared layers have a positive cosine.</li>` : ""}
-    ${est ? "<li>Single-layer values for a loaded LoRA are rough (see Add a LoRA); trust the stage and whole-LoRA numbers more.</li>" : `<li><b>Subspaces:</b> the top-4 output directions overlap ${fmt(oo, 2)} on average (unrelated: ${fmt(D.top_k / 384, 2)}; set mean ${fmt(F.ovOut, 2)}). Input side ${fmt(oi, 2)} (set mean ${fmt(F.ovIn, 2)}, high for all pairs because of the shared start).</li>`}</ul>`;
+    ${est ? "<li>Single-layer values for a loaded LoRA are rough (see Add a LoRA); trust the stage and whole-LoRA numbers more.</li>" : `<li><b>Subspaces:</b> the top-4 output directions overlap ${fmt(oo, 2)} on average (unrelated: ${fmt(D.top_k / 384, 2)}; set mean ${fmt(F.ovOut, 2)}). Input side ${fmt(oi, 2)} (set mean ${fmt(F.ovIn, 2)}${D.shared_start ? ", high for all pairs because of the shared start" : ""}).</li>`}</ul>`;
   const box = $("cMinis"); box.innerHTML = "";
   blockTypeGrid(box, "Cosine per layer (−0.5 to +0.5)", l => cosLayer(l, a, b), v => div(v / 0.5), v => "cosine " + sgn(v));
   if (!est) blockTypeGrid(box, "Output-side overlap (0 to 0.5)", l => ovLayer("out", l, a, b), v => seq(v / 0.5), v => "overlap " + fmt(v));
@@ -855,8 +916,10 @@ function addLora(buffer, info) {
   const p = all.map(l => Math.log(u.fro[l] / D.layers[l].base_fro)), pm = mean(p);
   u.pcProf = [0, 1, 2, 3, 4, 5].map(q => { let s = 0; for (const l of all) s += ((Number.isNaN(p[l]) ? 0 : p[l] - pm) - T.prof_mean[l]) * T.prof_load[l * 6 + q]; return s; });
   const ms = performance.now() - t0, near = nearest(idx, all).slice(0, 5);
+  const fileRel = (m.ss_base_model_version || "").replace(/^solstice-/, "") || (m.base || "").replace(/ teacher$/, "");
+  const relWarn = fileRel && fileRel !== D.base.release ? `\nnote: its metadata says it was made for ${fileRel}; this page measures it against the ${D.base.release} teacher.` : "";
   fillSelects();
-  setStatus(`${id}: ${(buffer.byteLength / 1e6).toFixed(2)} MB${info.fetchMs ? ` fetched in ${(info.fetchMs / 1000).toFixed(1)} s` : ""}, analysed in ${ms.toFixed(0)} ms.\nrank ${res.rank}, alpha ${res.alpha}, ${res.modules} adapted layers${res.unknown.length ? `, ${res.unknown.length} not in the atlas layer list (ignored)` : ""}; total change ${pct(agg("rel", idx, all), 2)}.\nnearest (estimated): ${near.map(x => `${LORAS[x[0]].id} ${sgn(x[1])}`).join(", ")}`);
+  setStatus(`${id}: ${(buffer.byteLength / 1e6).toFixed(2)} MB${info.fetchMs ? ` fetched in ${(info.fetchMs / 1000).toFixed(1)} s` : ""}, analysed in ${ms.toFixed(0)} ms.\nrank ${res.rank}, alpha ${res.alpha}, ${res.modules} adapted layers${res.unknown.length ? `, ${res.unknown.length} not in the atlas layer list (ignored)` : ""}; total change ${pct(agg("rel", idx, all), 2)}.\nnearest (estimated): ${near.map(x => `${LORAS[x[0]].id} ${sgn(x[1])}`).join(", ")}${relWarn}`);
   $("aList").innerHTML = `<table><thead><tr><th>LoRA</th><th>change</th><th>eff. rank</th><th>nearest (estimated)</th></tr></thead><tbody>${USER.map((_, q) => { const i = N0 + q, n = nearest(i, all)[0]; return `<tr class="click" data-i="${i}"><td>${esc(LORAS[i].id)}</td><td>${pct(agg("rel", i, all), 2)}</td><td>${fmt(agg("erank", i, all))}</td><td>${esc(LORAS[n[0]].id)} ${sgn(n[1])}</td></tr>`; }).join("")}</tbody></table><p class="note">Click a row to open its page. Loaded LoRAs also appear as the top rows of the heatmap, in the similarity matrix, on the map and in Compare. They last until you reload the page.</p>`;
   $("aList").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openLora(+tr.dataset.i));
   S.lora = idx;
@@ -879,13 +942,15 @@ async function loadRef() {
     setStatus(`Listing ${ref.repo} …`);
     const r = await fetch(`https://huggingface.co/api/models/${ref.repo}`);
     if (!r.ok) throw new Error(`could not list ${ref.repo} (HTTP ${r.status}); the repo must be public`);
-    const files = ((await r.json()).siblings || []).map(s => s.rfilename).filter(f => f.endsWith(".safetensors") && !f.includes("/"));
+    const allFiles = ((await r.json()).siblings || []).map(s => s.rfilename).filter(f => f.endsWith(".safetensors"));
+    const inFolder = allFiles.filter(f => f.startsWith(REL + "/") && f.split("/").length === 2);
+    const files = REL !== VERS.default && inFolder.length ? inFolder : allFiles.filter(f => !f.includes("/"));   // older releases sit in a folder named after them
     const stems = [...new Set(files.map(f => f.replace(/(\.bf16)?\.safetensors$/, "")))];
-    if (!stems.length) throw new Error(`${ref.repo} has no .safetensors file at its top level`);
+    if (!stems.length) throw new Error(`${ref.repo} has no .safetensors file at its top level${REL !== VERS.default ? ` or in ${REL}/` : ""}`);
     const pick = s => files.includes(s + ".bf16.safetensors") ? s + ".bf16.safetensors" : s + ".safetensors";   // the half-size file gives the same numbers to 3 digits
     if (stems.length === 1) { await fetchLora(ref.repo, ref.rev, pick(stems[0])); return; }
     setStatus(`${ref.repo} holds ${stems.length} LoRAs; pick one.`);
-    $("aChoices").innerHTML = `<div class="seg">${stems.map(s => `<button data-f="${esc(pick(s))}">${esc(s)}</button>`).join("")}</div>`;
+    $("aChoices").innerHTML = `<div class="seg">${stems.map(s => `<button data-f="${esc(pick(s))}">${esc(s.split("/").pop())}</button>`).join("")}</div>`;
     $("aChoices").querySelectorAll("button").forEach(b => b.onclick = () => fetchLora(ref.repo, ref.rev, b.dataset.f).catch(e => setStatus(e.message, true)));
   } catch (e) { setStatus(e.message, true); }
 }
@@ -915,30 +980,85 @@ function setTab(tab, push = true) {
   S.tab = tab;
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "tab-" + tab);
-  if (push) history.replaceState(null, "", "#" + tab + (tab === "lora" && S.lora < N0 ? "=" + LORAS[S.lora].id : tab === "compare" && S.a < N0 && S.b < N0 ? "=" + LORAS[S.a].id + "," + LORAS[S.b].id : ""));
+  if (push) history.replaceState(null, "", hashFor(tab));
   hideTip();
   DRAW[tab]();
 }
 const redraw = () => { readCss(); if (D) DRAW[S.tab](); };
+// hash: #<tab>[=<LoRA id, or two joined by a comma>], plus &model=<release> for any model but the default (as in the
+// Solstice Prompt Library); LoRA ids are the same in every release, so a link keeps its LoRA when the model changes
+function hashParts() {
+  const [first, ...rest] = location.hash.slice(1).split("&");
+  const [tab, arg] = decodeURIComponent(first || "").split("=");
+  const model = new URLSearchParams(rest.join("&")).get("model") || "";
+  return { tab, arg, model };
+}
+function hashFor(tab, model = REL) {
+  const arg = tab === "lora" && S.lora < N0 ? "=" + LORAS[S.lora].id : tab === "compare" && S.a < N0 && S.b < N0 ? "=" + LORAS[S.a].id + "," + LORAS[S.b].id : "";
+  return "#" + tab + arg + (model && model !== VERS.default ? "&model=" + encodeURIComponent(model) : "");
+}
 function readHash() {
-  const [tab, arg] = decodeURIComponent(location.hash.slice(1)).split("=");
+  const { tab, arg } = hashParts();
   const find = id => LORAS.findIndex(L => L.id === id);
   if (tab === "lora" && arg && find(arg) >= 0) S.lora = find(arg);
   if (tab === "compare" && arg) { const [x, y] = arg.split(",").map(find); if (x >= 0 && y >= 0) { S.a = x; S.b = y; } }
   return tab || "where";
 }
+const relName = v => `${v.title || "Solstice 62M"} (${v.id})`;
+// another model's data is a different atlas: reload the page for it (only one release is ever loaded)
+function modelChanged() {
+  const want = hashParts().model || VERS.default;
+  if (want === REL || !VERS.models.some(m => m.id === want)) return false;
+  location.reload();
+  return true;
+}
+function setupRelease() {
+  const want = hashParts().model;
+  const v = VERS.models.find(x => x.id === want) || VERS.models.find(x => x.id === VERS.default) || VERS.models[0];
+  REL = v.id;
+  $("model").innerHTML = VERS.models.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join("");
+  $("model").value = REL;
+  $("modelBox").hidden = VERS.models.length < 2;
+  $("model").onchange = e => {   // the tab and LoRA in the hash carry over
+    location.hash = hashFor(S.tab, e.target.value).slice(1);
+    if (!modelChanged()) location.reload();
+  };
+  return v;
+}
+async function versionNote(v) {   // which LoRAs are in one release and not the other
+  const cur = VERS.models.find(x => x.id === VERS.default), box = $("vnote");
+  if (!cur || VERS.models.length < 2) return;
+  const other = REL === cur.id ? VERS.models.find(x => x.id !== cur.id) : cur;
+  let ids = [];
+  try { const o = await fetch(`data/${other.id}/data.json`).then(r => r.json()); ids = o.loras.map(L => L.id); } catch (e) { return; }
+  const here = new Set(LORAS.slice(0, N0).map(L => L.id)), there = new Set(ids);
+  const onlyOther = ids.filter(id => !here.has(id)), onlyHere = [...here].filter(id => !there.has(id));
+  const link = id => `<a href="#lora=${esc(encodeURIComponent(id))}${other.id === VERS.default ? "" : "&amp;model=" + esc(other.id)}">${esc(id)}</a>`;
+  if (REL === cur.id)
+    box.innerHTML = `Showing the LoRAs for <b>${esc(relName(v))}</b>, the current release. ${onlyOther.length ? `${onlyOther.length} LoRA${onlyOther.length > 1 ? "s have" : " has"} no 1.0 file yet and ${onlyOther.length > 1 ? "appear" : "appears"} only under the beta (pick ${esc(other.label)} above): ${onlyOther.map(link).join(", ")}.` : "Every beta LoRA also has a 1.0 file."}`;
+  else
+    box.innerHTML = `Showing the LoRAs for <b>${esc(relName(v))}</b>, an older release, measured against its own teacher. The current release is <a href="${esc(hashFor(S.tab, cur.id))}">${esc(relName(cur))}</a>${onlyHere.length ? `; ${onlyHere.length} of the LoRAs here ${onlyHere.length > 1 ? "have" : "has"} no 1.0 file yet` : ""}.`;
+  box.hidden = false;
+}
 async function boot() {
   readCss();
-  const [d, bin] = await Promise.all([fetch("data.json").then(r => { if (!r.ok) throw new Error("data.json: HTTP " + r.status); return r.json(); }),
-                                      fetch("tensors.bin").then(r => { if (!r.ok) throw new Error("tensors.bin: HTTP " + r.status); return r.arrayBuffer(); })]);
+  VERS = await fetch("versions.json").then(r => { if (!r.ok) throw new Error("versions.json: HTTP " + r.status); return r.json(); });
+  const v = setupRelease();
+  const dir = `data/${REL}/`;
+  const [d, bin] = await Promise.all([fetch(dir + "data.json").then(r => { if (!r.ok) throw new Error(dir + "data.json: HTTP " + r.status); return r.json(); }),
+                                      fetch(dir + "tensors.bin").then(r => { if (!r.ok) throw new Error(dir + "tensors.bin: HTTP " + r.status); return r.arrayBuffer(); })]);
   D = d; T = {};
+  if (D.shared_start === undefined) D.shared_start = true;   // builds before versions: every LoRA kept its starting A
   const TA = { float32: Float32Array, int16: Int16Array, uint8: Uint8Array, int8: Int8Array };
   for (const [k, t] of Object.entries(D.tensors)) T[k] = new TA[t.dtype](bin, t.offset, t.shape.reduce((a, b) => a * b, 1));
   LORAS = D.loras.slice(); N0 = LORAS.length; NL = D.layers.length;
   STAGE_IDS = D.stages.map(s => s.id); TYPE_IDS = D.types.map(t => t.id).filter(t => D.layers.some(L => L.type === t));
   BLOCKS = []; D.layers.forEach(L => { if (!BLOCKS.some(b => b.stage === L.stage && b.block === L.block)) BLOCKS.push({ stage: L.stage, block: L.block }); });
   computeFindings();
-  $("lede").textContent = `What each of the ${N0} published LoRAs for Solstice 62M changes in the model: where the weight change sits, how big it is next to the base weights, how many directions it uses, and which LoRAs point the same way. Computed from the LoRA factors against the ${D.base.release} teacher; load your own LoRA under Add a LoRA.`;
+  $("lede").textContent = `What each of the ${N0} published LoRAs for ${v.title || "Solstice 62M"} changes in the model: where the weight change sits, how big it is next to the base weights, how many directions it uses, and which LoRAs point the same way. Computed from the LoRA factors against the ${D.base.release} teacher; load your own LoRA under Add a LoRA.`;
+  document.title = REL === VERS.default ? "Solstice LoRA Atlas" : `Solstice LoRA Atlas · ${v.label}`;
+  footerForRelease(v);
+  versionNote(v);
   $("hCols").innerHTML = [["block", `Blocks (${BLOCKS.length})`], ["type", `Layer types (${TYPE_IDS.length})`], ["layer", `Every layer (${NL})`]].map(([v, n]) => `<button data-v="${v}" aria-pressed="${v === S.hCols}">${n}</button>`).join("");
   $("hCols").querySelectorAll("button").forEach(b => b.onclick = () => { S.hCols = b.dataset.v; $("hCols").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); drawWhere(); });
   $("wLayers").innerHTML = `<option value="all">All layers</option><optgroup label="Stage">${D.stages.map(s => `<option value="s:${s.id}">${esc(s.label)}</option>`).join("")}</optgroup><optgroup label="Layer type">${TYPE_IDS.map(t => `<option value="t:${t}">${esc(typeLabel(t))}</option>`).join("")}</optgroup>`;
@@ -960,7 +1080,7 @@ async function boot() {
   setTab(first, false);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
   let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(redraw, 150); });
-  addEventListener("hashchange", () => setTab(readHash(), false));
+  addEventListener("hashchange", () => { if (!modelChanged()) setTab(readHash(), false); });
   window.atlasReady = true;
 }
 boot().catch(e => { $("boot").textContent = "Could not load the atlas data: " + e.message + ". Open this page through a web server, not from a file."; $("boot").classList.add("err"); });
