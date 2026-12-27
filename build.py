@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Build the data for the Solstice LoRA Atlas.
+"""Build the data for the Solstice LoRA Atlas, one Solstice 62M release at a time.
 
-    python build.py --cache <big cache dir> [--clones <dir of local repo clones>] [--teacher teacher.safetensors]
-                    [--prism <repo id or folder>] [--no-text] [--out .]
+    python build.py --cache <big cache dir> [--release d62-1224] [--clones <dir of local repo clones>]
+                    [--teacher teacher.safetensors] [--prism <repo id or folder>] [--no-text] [--out DIR]
 
-Reads every public ThalisAI/solstice-*-lora and solstice-*-slider repo, takes each fp32 adapter at the repo root and
-compares its weight change with the d62-1211 teacher of Solstice 62M. Writes data.json and tensors.bin next to
-index.html. Needs torch, numpy, scipy, safetensors and huggingface_hub (and transformers for the text part).
-All downloads are public; no token is read.
+Reads every public ThalisAI/solstice-*-lora and solstice-*-slider repo and takes each fp32 adapter made for the chosen
+release: a file at the repo root or in a folder named after the release, whose safetensors metadata names that release
+as its base. Its weight change is compared with the release's teacher. Writes data/<release>/data.json and
+data/<release>/tensors.bin, then rewrites versions.json, the list the page's model picker reads (the same layout as
+the Solstice Prompt Library's), from every data/*/data.json present. Needs torch, numpy, scipy, safetensors and huggingface_hub (and transformers for the text
+part). All downloads are public; no token is read.
 
 The weight change of one adapted linear is dW = (alpha / rank) * B @ A, with A [rank, in] and B [out, rank]. It is
 never built at full size: QR of B and of A^T gives dW = Qb (s Rb Ra^T) Qa^T, and the SVD of the small rank x rank
@@ -29,8 +31,16 @@ from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import squareform
 
 ORG = "ThalisAI"
-BASE_REPO, BASE_FILE = "ThalisAI/solstice-62m-pixel-art", "pytorch/d62-1211/teacher.safetensors"
+BASE_REPO = "ThalisAI/solstice-62m-pixel-art"
 PRISM_REPO = "ThalisAI/solstice-prism-60m-t5gemma2b"
+# Releases of Solstice 62M, newest first; the first is the page's default. prism_revision pins the Prism 60M weights for
+# the text part (None: the repo's main branch on the day of the build).
+RELEASES = {
+    "d62-1224": {"label": "d62-1224", "title": "Solstice 62M 1.0", "teacher": "pytorch/d62-1224/teacher.safetensors",
+                 "prism_revision": "6a290b0490f7b3dfd824d860019b177c57fa646a"},   # Prism version 3
+    "d62-1211": {"label": "d62-1211 (beta)", "title": "Solstice 62M beta", "teacher": "pytorch/d62-1211/teacher.safetensors",
+                 "prism_revision": None},
+}
 TEMPLATE = "pixel art, 32px, {caption}"
 TOP_K = 4   # singular subspace size for the overlap measures
 SKETCH = 16  # each layer's change is stored as a SKETCH x SKETCH random projection, for in-browser comparison
@@ -138,20 +148,42 @@ def is_lfs_pointer(path):
     return path.stat().st_size < 1024 and path.read_bytes().startswith(b"version https://git-lfs")
 
 
-def find_adapters(api, cache, clones):
-    """[(repo name, file name, local path, card text)] for every public adapter, weights checked by sha256."""
+def release_of(meta):
+    """The Solstice 62M release a LoRA file says it was made for, from its safetensors metadata (None if it does not)."""
+    m = re.fullmatch(r"solstice-(.+)", meta.get("ss_base_model_version", "")) or re.match(r"(\S+) teacher$", meta.get("base", ""))
+    return m.group(1) if m else None
+
+
+def find_adapters(api, cache, clones, release):
+    """[(repo name, file name, local path, card text, train-config dict or None)] for every public adapter made for
+    `release`, weights checked by sha256. Candidates are the fp32 files at the repo root and in a folder named after the
+    release; only the safetensors header is read to tell which release each one is for."""
     repos = sorted(m.id.split("/")[1] for m in api.list_models(author=ORG, limit=1000)
                    if re.fullmatch(r"solstice-.+-(lora|slider)", m.id.split("/")[1]))
-    found = []
+    found, other = [], []
     for repo in repos:
         info = api.model_info(f"{ORG}/{repo}", files_metadata=True)
-        files = [s for s in info.siblings if "/" not in s.rfilename and s.rfilename.endswith(".safetensors")
-                 and ".bf16." not in s.rfilename]
         names = {s.rfilename for s in info.siblings}
-        if not files or "README.md" not in names:   # an empty or half-made repo (no adapter or card yet): skip it
+        cands = [s for s in info.siblings if s.rfilename.endswith(".safetensors") and ".bf16." not in s.rfilename
+                 and str(Path(s.rfilename).parent) in (".", release)]
+        if not cands or "README.md" not in names:   # an empty or half-made repo (no adapter or card yet): skip it
             print(f"skip {repo}: no adapter or README yet", flush=True)
             continue
+        files = []
+        for s in cands:
+            rel = release_of(api.parse_safetensors_file_metadata(f"{ORG}/{repo}", s.rfilename, token=False).metadata or {})
+            if rel == release:
+                files.append(s)
+            else:
+                other.append(f"{repo}/{s.rfilename} ({rel or 'no release in its metadata'})")
+        if not files:
+            continue
         card = Path(hf_hub_download(f"{ORG}/{repo}", "README.md", cache_dir=cache, token=False)).read_text()
+        configs = {}
+        for d in sorted({str(Path(s.rfilename).parent) for s in files}):
+            name = "train-config.json" if d == "." else f"{d}/train-config.json"
+            configs[d] = (json.loads(Path(hf_hub_download(f"{ORG}/{repo}", name, cache_dir=cache, token=False)).read_text())
+                          if name in names else None)
         for s in sorted(files, key=lambda s: s.rfilename):
             want = (s.lfs or {}).get("sha256") if isinstance(s.lfs, dict) else getattr(s.lfs, "sha256", None)
             local = clones / repo / s.rfilename if clones else None
@@ -160,7 +192,11 @@ def find_adapters(api, cache, clones):
             else:
                 path, src = Path(hf_hub_download(f"{ORG}/{repo}", s.rfilename, cache_dir=cache, token=False)), "hub"
             print(f"  {repo}/{s.rfilename}: {src}", flush=True)
-            found.append((repo, s.rfilename, path, card))
+            found.append((repo, s.rfilename, path, card, configs[str(Path(s.rfilename).parent)]))
+    if other:
+        print(f"{len(other)} files at the repo roots are for another release and are left out of {release}:", flush=True)
+        for o in other:
+            print("  " + o, flush=True)
     return found
 
 
@@ -205,41 +241,55 @@ def r4(x):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cache", required=True, help="folder for downloads (several hundred MB)")
+    p.add_argument("--release", default=next(iter(RELEASES)), choices=list(RELEASES),
+                   help="Solstice 62M release to build (default: the newest)")
     p.add_argument("--clones", help="folder holding local clones named like the repos; used when the sha256 matches")
-    p.add_argument("--teacher", help="local d62-1211 teacher.safetensors (default: download)")
+    p.add_argument("--teacher", help="local teacher.safetensors of the release (default: download)")
     p.add_argument("--prism", default=PRISM_REPO, help="Prism encoder repo id or folder for the text part")
     p.add_argument("--no-text", action="store_true")
-    p.add_argument("--out", default=str(Path(__file__).parent))
+    p.add_argument("--out", help="output folder (default: data/<release> next to index.html)")
     a = p.parse_args()
-    cache, out = Path(a.cache), Path(a.out)
+    R = RELEASES[a.release]
+    site = Path(__file__).resolve().parent
+    cache, out = Path(a.cache), Path(a.out) if a.out else site / "data" / a.release
     cache.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(0)
     torch.set_grad_enabled(False)
     api = HfApi(token=False)
     t0 = time.time()
 
     print("adapters:", flush=True)
-    adapters = find_adapters(api, cache, Path(a.clones) if a.clones else None)
-    teacher = a.teacher or hf_hub_download(BASE_REPO, BASE_FILE, cache_dir=cache, token=False)
+    adapters = find_adapters(api, cache, Path(a.clones) if a.clones else None, a.release)
+    teacher = a.teacher or hf_hub_download(BASE_REPO, R["teacher"], cache_dir=cache, token=False)
     base = {k: v.float() for k, v in load_file(str(teacher)).items()}
 
     # ---- adapters: metadata and factors --------------------------------------------------------------
     loras, raw = [], []
-    for repo, fname, path, card in adapters:
+    for repo, fname, path, card, config in adapters:
         with safe_open(str(path), "pt") as f:
             meta = f.metadata() or {}
             tensors = {k: f.get_tensor(k).float() for k in f.keys()}
         modules = sorted({k.rsplit(".", 1)[0] for k in tensors})
         ranks = sorted({tensors[m + ".A"].shape[0] for m in modules})
-        rank_meta, alpha = float(meta.get("rank", 16)), float(meta.get("alpha", 16))
-        stem = fname[:-len(".safetensors")]
+        # the file's own rank and alpha (the scale is alpha / rank); with no metadata, the tensors' rank and alpha = rank,
+        # as lora.js reads it
+        rank_meta = float(meta.get("rank", ranks[0]))
+        alpha = float(meta.get("alpha", rank_meta))
+        stem = Path(fname).name[:-len(".safetensors")]
         multi = sum(r == repo for r, *_ in adapters) > 1
         short = re.sub(r"^solstice-|-(lora|slider)$", "", repo)
-        drift = DRIFT_RE.search(card)
+        # drift: the train-config next to the file; a card describes only the file at its repo root
+        if config and config.get("untriggered_loss_change_pct") is not None:
+            drift = float(config["untriggered_loss_change_pct"])
+        else:
+            m = DRIFT_RE.search(card) if "/" not in fname else None
+            drift = float(m.group(1)) if m else None
         steps = meta.get("train_steps")
+        trained_rank = meta.get("reduced_from_rank") or (config or {}).get("trained_rank")
         lo = {
             "id": f"{short}/{stem}" if multi else short,
-            "name": re.sub(r"^Solstice 62M | \(d62-1211\)$", "", meta.get("modelspec.title", stem)),
+            "name": re.sub(r"^Solstice 62M | \(d62-\d+\)$", "", meta.get("modelspec.title", stem)),
             "repo": f"{ORG}/{repo}", "file": fname, "group": group_of(repo, card),
             "trigger": meta.get("trigger", ""), "rank": ranks[0] if len(ranks) == 1 else ranks,
             "alpha": alpha, "scale": alpha / rank_meta, "blocks": meta.get("blocks", ""),
@@ -249,15 +299,18 @@ def main():
             "val_loss": float(meta["val_loss"]) if meta.get("val_loss") else None,
             "prior": meta.get("prior_preservation") == "true",
             "date": meta.get("modelspec.date"), "desc": meta.get("modelspec.description", ""),
-            "drift": float(drift.group(1)) if drift else None,
+            "drift": drift,
             "modules": len(modules),
         }
+        if trained_rank and int(float(trained_rank)) != lo["rank"]:
+            lo["trained_rank"] = int(float(trained_rank))   # trained at this rank, then cut to `rank` by SVD
         if meta.get("slider") == "true":
             lo["slider"] = [meta.get("slider_minus", ""), meta.get("slider_plus", "")]
         loras.append(lo)
         raw.append((tensors, alpha / rank_meta, set(modules)))
     order = sorted(range(len(loras)), key=lambda i: (GROUP_ORDER.index(loras[i]["group"]), loras[i]["id"]))
     loras, raw = [loras[i] for i in order], [raw[i] for i in order]
+    group_order = [g for g in GROUP_ORDER if any(lo["group"] == g for lo in loras)]   # groups with a LoRA in this release
     n = len(loras)
     rmax = max(t[k].shape[0] for t, _, _ in raw for k in t if k.endswith(".A"))
     print(f"{n} adapters, max rank {rmax}", flush=True)
@@ -377,7 +430,7 @@ def main():
     np.fill_diagonal(dist, 0)
     leaf = leaves_list(linkage(squareform(dist, checks=False), "average")).tolist()
 
-    groups = np.array([GROUP_ORDER.index(l["group"]) for l in loras])
+    groups = np.array([group_order.index(l["group"]) for l in loras])
     off = ~np.eye(n, dtype=bool)
 
     def sep(labels):
@@ -391,9 +444,9 @@ def main():
     group_stats = {"within_minus_between": r4(observed), "perm_p": r4((perms >= observed).mean()),
                    "perm_n": 5000, "nn3_same_group": r4((groups[nn3] == groups[:, None]).mean()),
                    "nn3_chance": r4(sum((groups == g).sum() * ((groups == g).sum() - 1) for g in set(groups)) / (n * (n - 1))),
-                   "mean": [[None] * len(GROUP_ORDER) for _ in GROUP_ORDER]}
-    for gi in range(len(GROUP_ORDER)):
-        for gj in range(len(GROUP_ORDER)):
+                   "mean": [[None] * len(group_order) for _ in group_order]}
+    for gi in range(len(group_order)):
+        for gj in range(len(group_order)):
             m = (groups[:, None] == gi) & (groups[None, :] == gj) & off
             if m.any():
                 group_stats["mean"][gi][gj] = r4(cos_all[m].mean())
@@ -402,8 +455,9 @@ def main():
     text = None
     if not a.no_text:
         from transformers import AutoModel, AutoTokenizer
-        tok = AutoTokenizer.from_pretrained(a.prism, cache_dir=cache, trust_remote_code=False)
-        enc = AutoModel.from_pretrained(a.prism, cache_dir=cache, trust_remote_code=True).float().eval()
+        rev = R["prism_revision"] if a.prism == PRISM_REPO else None
+        tok = AutoTokenizer.from_pretrained(a.prism, cache_dir=cache, revision=rev, trust_remote_code=False)
+        enc = AutoModel.from_pretrained(a.prism, cache_dir=cache, revision=rev, trust_remote_code=True).float().eval()
         phrases, owner = [], {}
         for i, lo in enumerate(loras):
             own = [t.strip() for t in lo["trigger"].split(",") if t.strip()] or [w for w in lo.get("slider", []) if w]
@@ -452,7 +506,7 @@ def main():
                 rank_among = [int((g_all[i] > g_all[i, j]).sum()) + 1 for j in own]
                 lo["text"] = {"own": own, "z": r4(z[i, own].mean()), "best_rank": min(rank_among),
                               "ratio": r4(g_all[i, own].mean() / mu[i])}
-        text = {"encoder": PRISM_REPO if a.prism == PRISM_REPO else "Prism 60M (local folder)",
+        text = {"encoder": PRISM_REPO if a.prism == PRISM_REPO else "Prism 60M (local folder)", "revision": rev,
                 "phrases": phrases, "n_trigger": n_trig, "layers": tl}
         print(f"text part done at {time.time() - t0:.0f}s", flush=True)
 
@@ -515,9 +569,14 @@ def main():
     for L in layers:
         del L["rows"]
         L["base_fro"], L["base_s1"] = r4(L["base_fro"]), r4(L["base_s1"])
+    reduced = sum("trained_rank" in lo for lo in loras)
     data = {
-        "built": time.strftime("%Y-%m-%d"), "base": {"repo": BASE_REPO, "file": BASE_FILE, "release": "d62-1211"},
-        "top_k": TOP_K, "rmax": rmax, "group_order": GROUP_ORDER,
+        "built": time.strftime("%Y-%m-%d"),
+        "base": {"repo": BASE_REPO, "file": R["teacher"], "release": a.release, "label": R["label"], "title": R["title"]},
+        # a LoRA cut to a lower rank by SVD no longer holds the random A it started from, so the shared-start measures
+        # (input side inside the starting A) only mean something when no LoRA in the set was cut
+        "shared_start": reduced == 0, "reduced": reduced,
+        "top_k": TOP_K, "rmax": rmax, "group_order": group_order,
         "stages": [{"id": sid, "label": label} for _, sid, label, _ in STAGES if any(l["stage"] == sid for l in layers)],
         "types": [{"id": t, "label": TYPE_LABEL[t]} for t in TYPE_ORDER], "layers": layers, "loras": loras,
         "leaf_order": leaf, "var_dir": [r4(v) for v in var_dir], "var_prof": [r4(v) for v in var_prof],
@@ -525,8 +584,25 @@ def main():
         "group_stats": group_stats, "text": text, "tensors": index,
     }
     (out / "data.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
-    print(f"wrote data.json ({(out / 'data.json').stat().st_size / 1e6:.2f} MB) and tensors.bin ({pos / 1e6:.2f} MB) "
+    print(f"wrote {out}/data.json ({(out / 'data.json').stat().st_size / 1e6:.2f} MB) and tensors.bin ({pos / 1e6:.2f} MB) "
           f"in {time.time() - t0:.0f}s")
+    if out.parent == site / "data":
+        write_versions(site / "data", site / "versions.json")
+
+
+def write_versions(data_dir, path):
+    """versions.json: one entry per built release, newest first, for the page's model picker."""
+    order = list(RELEASES)
+    found = []
+    for f in sorted(data_dir.glob("*/data.json")):
+        d = json.loads(f.read_text())
+        rel = f.parent.name
+        info = RELEASES.get(rel, {"label": rel, "title": f"Solstice 62M {rel}"})
+        found.append({"id": rel, "label": info["label"], "title": info["title"], "built": d.get("built"),
+                      "loras": len(d["loras"]), "bytes": f.stat().st_size + (f.parent / "tensors.bin").stat().st_size})
+    found.sort(key=lambda v: order.index(v["id"]) if v["id"] in order else len(order))
+    path.write_text(json.dumps({"default": found[0]["id"], "models": found}, indent=1) + "\n")
+    print("versions.json: " + ", ".join(f"{v['id']} ({v['label']}, {v['loras']} LoRAs, {v['bytes'] / 1e6:.1f} MB)" for v in found))
 
 
 if __name__ == "__main__":

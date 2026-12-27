@@ -1,0 +1,21 @@
+{
+ "default": "d62-1224",
+ "models": [
+  {
+   "id": "d62-1224",
+   "label": "d62-1224",
+   "title": "Solstice 62M 1.0",
+   "built": "2026-12-27",
+   "loras": 111,
+   "bytes": 18714331
+  },
+  {
+   "id": "d62-1211",
+   "label": "d62-1211 (beta)",
+   "title": "Solstice 62M beta",
+   "built": "2026-12-21",
+   "loras": 125,
+   "bytes": 24113294
+  }
+ ]
+}
