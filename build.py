@@ -280,8 +280,12 @@ def main():
         multi = sum(r == repo for r, *_ in adapters) > 1
         short = re.sub(r"^solstice-|-(lora|slider)$", "", repo)
         # drift: the train-config next to the file; a card describes only the file at its repo root
+        per_file = ((config or {}).get("files") or {}) if isinstance((config or {}).get("files"), dict) else {}
+        file_cfg = per_file.get(Path(fname).name) or {}
         if config and config.get("untriggered_loss_change_pct") is not None:
             drift = float(config["untriggered_loss_change_pct"])
+        elif file_cfg.get("untriggered_loss_change_pct") is not None:
+            drift = float(file_cfg["untriggered_loss_change_pct"])
         else:
             m = DRIFT_RE.search(card) if "/" not in fname else None
             drift = float(m.group(1)) if m else None
