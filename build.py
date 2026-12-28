@@ -55,7 +55,7 @@ GROUPS = {
                "neon-sign", "van-gogh", "watercolour", "white-outline"],
     "posters": ["crime-poster", "art-nouveau", "tarot", "postage-stamp", "constructivist-poster", "art-deco-poster", "retro-space-poster", "national-park-poster", "woodblock-print", "psychedelic-poster"],
     "scenes": ["desert-landscape", "coral-reef", "night-sky", "autumn-forest", "outer-space", "jungle", "city", "scenes-unified"],
-    "subjects": ["celestial-body", "scifi-vehicles"],
+    "subjects": ["celestial-body", "scifi-vehicles", "military-vehicles", "mech"],
     "characters": ["2b", "ada-wong", "aerith-gainsborough", "ahri", "albedo", "batman", "bayonetta", "chun-li",
                    "cloud-strife", "eve", "frozen", "harley-quinn", "jinx", "joker", "lara-croft", "lola", "lucy",
                    "makima", "nami", "nico-robin", "poison-ivy", "pokemon", "pooh", "popeye", "samus-aran",
