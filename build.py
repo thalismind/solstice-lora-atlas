@@ -55,7 +55,8 @@ GROUPS = {
                "neon-sign", "van-gogh", "watercolour", "white-outline"],
     "posters": ["crime-poster", "art-nouveau", "tarot", "postage-stamp", "constructivist-poster", "art-deco-poster", "retro-space-poster", "national-park-poster", "woodblock-print", "psychedelic-poster"],
     "scenes": ["desert-landscape", "coral-reef", "night-sky", "autumn-forest", "outer-space", "jungle", "city", "scenes-unified"],
-    "subjects": ["celestial-body", "scifi-vehicles", "military-vehicles", "mech"],
+    "subjects": ["celestial-body", "scifi-vehicles", "military-vehicles", "mech",
+                 "eldritch-monsters", "floppy-disk"],
     "characters": ["2b", "ada-wong", "aerith-gainsborough", "ahri", "albedo", "batman", "bayonetta", "chun-li",
                    "cloud-strife", "eve", "frozen", "harley-quinn", "jinx", "joker", "lara-croft", "lola", "lucy",
                    "makima", "nami", "nico-robin", "poison-ivy", "pokemon", "pooh", "popeye", "samus-aran",
@@ -282,8 +283,11 @@ def main():
         # drift: the train-config next to the file; a card describes only the file at its repo root
         per_file = ((config or {}).get("files") or {}) if isinstance((config or {}).get("files"), dict) else {}
         file_cfg = per_file.get(Path(fname).name) or {}
-        if config and config.get("untriggered_loss_change_pct") is not None:
-            drift = float(config["untriggered_loss_change_pct"])
+        loss_change = (config or {}).get("untriggered_loss_change_pct")
+        if isinstance(loss_change, dict):  # one value per file in the repo
+            loss_change = loss_change.get(Path(fname).name)
+        if loss_change is not None:
+            drift = float(loss_change)
         elif file_cfg.get("untriggered_loss_change_pct") is not None:
             drift = float(file_cfg["untriggered_loss_change_pct"])
         else:

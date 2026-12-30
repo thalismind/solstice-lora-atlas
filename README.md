@@ -65,8 +65,8 @@ Things to keep in mind when reading the numbers:
   shared start, so input-side overlap is high for every pair. For the beta the build estimates that start as the
   element-wise median over the set and shows how much of each input side still lies inside it; Elizabeth is the
   exception there (trained at rank 128 and cut to rank 32 by SVD).
-- **Reduced rank (1.0).** Almost every 1.0 file was trained at rank 16 and then cut by SVD to the rank it ships at
-  (mostly 4, 6 or 8, one rank for every layer), so it keeps only its strongest directions. A cut file no longer shows
+- **Reduced rank (1.0).** Many 1.0 files were trained at rank 16 and then cut by SVD to the rank they ship at
+  (mostly 4, 6 or 8, one rank for every layer), so they keep only their strongest directions; the rest ship at rank 16. A cut file no longer shows
   the random start, so the 1.0 view leaves the shared-start measure out; the cut keeps directions inside the span the
   trained `A` had, so input-side overlap still needs the same care. Any rank, and the alpha stored in the file, are
   handled the same way: the scale is always `alpha / rank` from the file's metadata.
