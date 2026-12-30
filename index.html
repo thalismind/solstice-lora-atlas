@@ -265,7 +265,7 @@ footer ul { margin: 0 0 8px; padding-left: 18px; }
     <li><b>Effective rank</b> is the exponential of the entropy of the squared singular values: 1 means one direction carries everything, and a value equal to the rank (<span id="fRank">the LoRA's rank</span>) means every direction is used equally.</li>
     <li><b>Cosine</b> between two LoRAs is the Frobenius inner product of their changes over the product of the norms; across several layers the changes are joined into one long vector. A layer one LoRA does not adapt counts as zero.</li>
     <li><b>Subspace overlap</b> is the mean squared cosine of the principal angles between the top-4 singular subspaces: 1 is the same subspace, and two unrelated subspaces of a 384-wide layer give about 0.01.</li>
-    <li id="fShared"><b>Shared start.</b> The published LoRAs were trained from the same seed, so each layer's <code>A</code> began as the same random matrix and <code>B</code> began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside that shared start, so input-side overlap is high for every pair and says little by itself. Elizabeth is the exception: it was trained at rank 128 and cut to rank 32 by SVD, so its input side does not start from the shared <code>A</code>.</li>
+    <li id="fShared"><b>Shared start.</b> The published LoRAs were trained from the same seed, so each layer's <code>A</code> began as the same random matrix and <code>B</code> began at zero. Output-side directions are fully learned. Input-side directions mostly stay inside that shared start, so input-side overlap is high for every pair and says little by itself. The beta's Elizabeth is the exception: it was trained at rank 128 and cut to rank 32 by SVD, so its input side does not start from the shared <code>A</code>.</li>
     <li id="fReduced" hidden></li>
     <li><b>Models.</b> The model picker at the top switches between the LoRAs for Solstice 62M 1.0 (d62-1224) and the beta (d62-1211). Each release is measured against its own teacher, so numbers from the two releases are not on one scale; a LoRA with no 1.0 file yet appears only under the beta.</li>
     <li><b>Text triggers</b> uses Prism 60M, the small stand-in for the model's T5Gemma 2B encoder, and phrases on their own rather than full captions.</li>
@@ -602,14 +602,14 @@ function findText() {
     $("find-text").innerHTML = `<h2>What this shows</h2><ul>
   <li><b>Most LoRAs are tuned to their own trigger.</b> Cross-attention keys and values are the only adapted layers that read the prompt. Feeding each of ${D.text.phrases.length} phrases through them, ${F.textTop} of ${F.texted} LoRAs change their output most for their own trigger.</li>
   <li><b>By group:</b> ${G.map(x => `${x} ${g[x][0]} of ${g[x][1]}`).join(", ")}.</li>
-  <li><b>Some names barely register:</b> ${F.textWeak.map(esc).join(", ") || "none"} respond to their trigger no more than to an ordinary word. <span class="spec">those LoRAs may bind to the description that follows the name, or the small stand-in encoder may blur rare names; the cards show they work in use.</span></li>
+  <li><b>Some names barely register:</b> ${F.textWeak.map(esc).join(", ") || "none"} ${F.textWeak.length === 1 ? "responds to its" : "respond to their"} trigger no more than to an ordinary word. <span class="spec">${F.textWeak.length === 1 ? "this LoRA" : "those LoRAs"} may bind to the description that follows the name, or the small stand-in encoder may blur rare names; the cards show how they work in use.</span></li>
   <li>Measured with <b>Prism 60M</b> (version 3), a small stand-in for the model's T5Gemma 2B encoder, on phrases alone. Treat single cells as rough.</li></ul>`;
     return;
   }
   $("find-text").innerHTML = `<h2>What this shows</h2><ul>
   <li><b>Most LoRAs are tuned to their own trigger.</b> Cross-attention keys and values are the only adapted layers that read the prompt. Feeding each of ${D.text.phrases.length} phrases through them, ${F.textTop} of ${F.texted} LoRAs change their output most for their own trigger.</li>
   <li><b>By group:</b> holiday ${g.holiday[0]} of ${g.holiday[1]}, styles ${g.styles[0]} of ${g.styles[1]}, characters ${g.characters[0]} of ${g.characters[1]}. Holiday accessories are the most sharply tuned.</li>
-  <li><b>Some names barely register:</b> ${F.textWeak.map(esc).join(", ") || "none"} respond to their trigger no more than to an ordinary word. <span class="spec">those LoRAs may bind to the description that follows the name, or the small stand-in encoder may blur rare names; the cards show they work in use.</span></li>
+  <li><b>Some names barely register:</b> ${F.textWeak.map(esc).join(", ") || "none"} ${F.textWeak.length === 1 ? "responds to its" : "respond to their"} trigger no more than to an ordinary word. <span class="spec">${F.textWeak.length === 1 ? "this LoRA" : "those LoRAs"} may bind to the description that follows the name, or the small stand-in encoder may blur rare names; the cards show how they work in use.</span></li>
   <li><b>Sliders have no trigger.</b> Their rows use the words for their two ends, and those words are not special to them, as expected for an adapter steered by strength.</li>
   <li>Measured with <b>Prism 60M</b>, a small stand-in for the model's T5Gemma 2B encoder, on phrases alone. Treat single cells as rough.</li></ul>`;
 }
@@ -999,7 +999,9 @@ function hashFor(tab, model = REL) {
 }
 function readHash() {
   const { tab, arg } = hashParts();
-  const find = id => LORAS.findIndex(L => L.id === id);
+  // an id, a file name without its folder and extension, or a repo's short name (card badges use any of them)
+  const stem = L => (L.file || "").split("/").pop().replace(/\.safetensors$/, "");
+  const find = id => { const i = LORAS.findIndex(L => L.id === id); return i >= 0 ? i : LORAS.findIndex(L => stem(L) === id || (L.repo || "").split("/").pop() === `solstice-${id}-lora`); };
   if (tab === "lora" && arg && find(arg) >= 0) S.lora = find(arg);
   if (tab === "compare" && arg) { const [x, y] = arg.split(",").map(find); if (x >= 0 && y >= 0) { S.a = x; S.b = y; } }
   return tab || "where";
